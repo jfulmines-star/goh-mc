@@ -9,11 +9,21 @@ type Message = {
 
 const STORAGE_KEY = 'goh_scout_v1'
 
-const WELCOME: Message = {
-  role: 'assistant',
-  content: `Hey — I'm Scout. ASG built me specifically for your practice — your matters, your clients, your way of operating. I've already got the full picture.
 
-Ask me anything: draft a motion, walk through a matter, flag a deadline. What do you need?`,
+function getGreeting(): string {
+  const h = new Date().getHours()
+  if (h < 12) return 'Good morning'
+  if (h < 17) return 'Good afternoon'
+  return 'Good evening'
+}
+
+function buildWelcome(): Message {
+  return {
+    role: 'assistant',
+    content: `${getGreeting()} — I'm Scout. I'm your GoH operations layer — jobs, coverage, site integrity, platform health. All in one place.
+
+What do you need?`,
+  }
 }
 
 function loadHistory(): Message[] {
@@ -24,7 +34,7 @@ function loadHistory(): Message[] {
       if (Array.isArray(parsed) && parsed.length > 0) return parsed
     }
   } catch { /* ignore */ }
-  return [WELCOME]
+  return [buildWelcome()]
 }
 
 function saveHistory(messages: Message[]) {
@@ -257,7 +267,7 @@ export default function ScoutChat() {
         <div className="flex items-center justify-between mt-2">
           <p className="text-xs text-slate-600">Scout is an AI assistant — not licensed legal counsel. Always apply your professional judgment.</p>
           <button
-            onClick={() => { localStorage.removeItem(STORAGE_KEY); setMessages([WELCOME]) }}
+            onClick={() => { localStorage.removeItem(STORAGE_KEY); setMessages([buildWelcome()]) }}
             className="text-xs text-slate-700 hover:text-slate-500 transition-colors shrink-0 ml-4"
           >
             Clear conversation
