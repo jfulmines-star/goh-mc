@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { requireAuth } from '../_lib/auth';
+import { requireAuth } from './_auth';
+import { createHmac } from 'crypto';
 
 const PH_HOST = 'https://us.i.posthog.com';
 const PH_API_KEY = process.env.POSTHOG_API_KEY ?? 'phc_viDvHb8XaEWDnKA3kH8uMgBNC7cakeV7UoHpje5ear3F';
