@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { requireAuth } from './_auth';
+import { requireAuth } from '../_lib/auth';
 import { createClient } from '@supabase/supabase-js';
 
 function getTodayNYRange(): { start: string; end: string; dateStr: string } {
@@ -19,7 +19,7 @@ function formatCurrency(n: number): string {
   return `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 }
 
-async function generateSummary(supabase: ReturnType<typeof createClient>): Promise<string> {
+async function generateSummary(supabase: ReturnType<typeof createClient<any>>): Promise<string> {
   const today = getTodayNYRange();
 
   const [bookingsTodayRes, pendingRes, gmvRes, weekBookingsRes] = await Promise.all([
@@ -54,7 +54,7 @@ async function generateSummary(supabase: ReturnType<typeof createClient>): Promi
   }
 
   if (pending.length > 0) {
-    const oldest = pending.sort((a: { created_at: string }, b: { created_at: string }) =>
+    const oldest = (pending as Array<{ created_at: string; address: string }>).sort((a, b) =>
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     )[0];
     const waitMin = relativeMinutes(oldest.created_at);
