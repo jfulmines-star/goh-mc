@@ -15,7 +15,7 @@ function _auth(req: import('@vercel/node').VercelRequest, res: import('@vercel/n
   if (ld < 0) { res.status(401).json({ error: 'Bad token' }); return false; }
   let pl: string;
   try { pl = Buffer.from(tok.slice(0,ld), 'base64').toString(); } catch { res.status(401).json({ error: 'Bad token' }); return false; }
-  const { createHmac } = require('crypto');
+  
   if (createHmac('sha256', sec).update(pl).digest('hex') !== tok.slice(ld+1)) { res.status(401).json({ error: 'Bad sig' }); return false; }
   const parts = pl.split(':');
   if (parts[0] !== 'authenticated' || isNaN(+parts[1]) || Date.now() > +parts[1]) { res.status(401).json({ error: 'Expired' }); return false; }
@@ -94,7 +94,7 @@ async function generateSummary(supabase: ReturnType<typeof createClient<any>>): 
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!requireAuth(req, res)) return;
+  if (!_auth(req, res)) return;
 
   const supabase = createClient(
     process.env.SUPABASE_URL!,
