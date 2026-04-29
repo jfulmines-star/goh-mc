@@ -60,14 +60,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       created_at,
       address,
       zip,
-      service_type,
+      service,
       price,
       status,
       charged_at,
       approved_at,
       provider_id,
       provider_profiles!bookings_provider_id_fkey(gamertag),
-      resident_profiles!bookings_resident_id_fkey(first_name)
+      resident_profiles!bookings_resident_id_fkey(name)
     `, { count: 'exact' });
 
   // Status filter
@@ -89,7 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Service filter
   if (service !== 'all') {
-    query = query.eq('service_type', service);
+    query = query.eq('service', service);
   }
 
   // ZIP filter
@@ -117,7 +117,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       limit: limitNum,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unknown error';
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);;
     return res.status(500).json({ error: msg });
   }
 }
