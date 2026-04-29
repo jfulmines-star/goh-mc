@@ -5,12 +5,23 @@
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHmac } from 'crypto';
-import { parse } from 'cookie';
 
 const SESSION_COOKIE = 'goh_mc_session';
 
 function signPayload(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('hex');
+}
+
+function parseCookies(cookieHeader: string): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  cookieHeader.split(';').forEach(part => {
+    const idx = part.indexOf('=');
+    if (idx === -1) return;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    cookies[key] = decodeURIComponent(val);
+  });
+  return cookies;
 }
 
 export function requireAuth(req: VercelRequest, res: VercelResponse): boolean {
@@ -26,14 +37,13 @@ export function requireAuth(req: VercelRequest, res: VercelResponse): boolean {
     return false;
   }
 
-  const cookies = parse(cookieHeader);
+  const cookies = parseCookies(cookieHeader);
   const token = cookies[SESSION_COOKIE];
   if (!token) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
   }
 
-  // Verify: base64payload.sig
   const lastDot = token.lastIndexOf('.');
   if (lastDot === -1) {
     res.status(401).json({ error: 'Invalid session' });
@@ -51,14 +61,12 @@ export function requireAuth(req: VercelRequest, res: VercelResponse): boolean {
     return false;
   }
 
-  // Verify HMAC
   const expected = signPayload(payload, secret);
   if (expected !== sig) {
     res.status(401).json({ error: 'Invalid session' });
     return false;
   }
 
-  // Check expiry: payload = "authenticated:{timestamp}"
   const parts = payload.split(':');
   if (parts.length !== 2 || parts[0] !== 'authenticated') {
     res.status(401).json({ error: 'Invalid session' });
