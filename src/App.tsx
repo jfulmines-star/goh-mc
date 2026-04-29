@@ -81,8 +81,8 @@ export default function App() {
         background: '#fff',
       }}>
         <div style={{ textAlign: 'center' }}>
-          <span style={{ fontSize: 32 }}>🏡</span>
-          <p style={{ margin: '12px 0 0', fontSize: 14, color: '#9ca3af' }}>Loading…</p>
+          <img src="/goh-logo.svg" alt="Game of Homes" style={{ height: 28, marginBottom: 12, opacity: 0.5 }} />
+          <p style={{ margin: 0, fontSize: 14, color: '#9ca3af' }}>Loading…</p>
         </div>
       </div>
     );
@@ -118,14 +118,9 @@ export default function App() {
         flexShrink: 0,
       }}>
         {/* Logo */}
-        <div style={{ padding: '18px 16px', borderBottom: '1px solid #e5e7eb' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 20 }}>🏡</span>
-            <div>
-              <p style={{ margin: 0, fontSize: 12, fontWeight: 800, color: '#111827' }}>Game of Homes</p>
-              <p style={{ margin: 0, fontSize: 10, color: '#9ca3af' }}>Mission Control</p>
-            </div>
-          </div>
+        <div style={{ padding: '16px', borderBottom: '1px solid #e5e7eb' }}>
+          <img src="/goh-logo.svg" alt="Game of Homes" style={{ height: 22, display: 'block', marginBottom: 4 }} />
+          <p style={{ margin: 0, fontSize: 10, color: '#9ca3af', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 600 }}>Mission Control</p>
         </div>
 
         {/* Nav */}
@@ -145,13 +140,13 @@ export default function App() {
                   borderRadius: 6,
                   border: 'none',
                   cursor: 'pointer',
-                  background: isActive ? '#f0fdf4' : 'transparent',
-                  color: isActive ? '#16a34a' : isComingSoon ? '#d1d5db' : '#374151',
+                  background: isActive ? '#e8faf0' : 'transparent',
+                  color: isActive ? '#51C083' : isComingSoon ? '#d1d5db' : '#374151',
                   fontWeight: isActive ? 700 : 500,
                   fontSize: 13,
                   textAlign: 'left',
                   width: '100%',
-                  borderLeft: isActive ? '3px solid #16a34a' : '3px solid transparent',
+                  borderLeft: isActive ? '3px solid #51C083' : '3px solid transparent',
                   transition: 'all 0.1s',
                 }}
                 onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = '#f9fafb'; }}
@@ -169,9 +164,9 @@ export default function App() {
 
         {/* Footer */}
         <div style={{ padding: '12px 16px', borderTop: '1px solid #e5e7eb' }}>
-          <p style={{ margin: 0, fontSize: 10, color: '#d1d5db' }}>Kit v1 · AI-operated</p>
+          <p style={{ margin: 0, fontSize: 10, color: '#d1d5db' }}>Kit · AI-operated</p>
           <a href="https://gameofhomes.app" target="_blank" rel="noreferrer"
-            style={{ fontSize: 10, color: '#16a34a', textDecoration: 'none' }}>
+            style={{ fontSize: 10, color: '#51C083', textDecoration: 'none' }}>
             gameofhomes.app ↗
           </a>
         </div>
