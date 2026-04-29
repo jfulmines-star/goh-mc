@@ -13,9 +13,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (res.status === 401) {
-    // Clear session and reload to PIN screen
-    sessionStorage.removeItem('goh_mc_authenticated');
-    window.location.reload();
+    // Only force-reload to PIN screen if we're already authenticated
+    // (i.e. not during the initial session-check)
+    if (path !== '/session-check' && path !== '/auth') {
+      sessionStorage.removeItem('goh_mc_authenticated');
+      window.location.reload();
+    }
     throw new Error('Unauthorized');
   }
 
