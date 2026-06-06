@@ -57,6 +57,7 @@ export function GoHMap({
   height = '400px',
   serviceAreas = [],
   scrollWheelZoom = true,
+  showLegend = true,
 }: {
   pins: Pin[]
   demoPins?: Pin[]
@@ -68,6 +69,8 @@ export function GoHMap({
   serviceAreas?: ServiceArea[]
   /** Disable scroll-to-zoom when map is embedded in a scrollable page */
   scrollWheelZoom?: boolean
+  /** Hide the map legend overlay (default: show) */
+  showLegend?: boolean
 }) {
   useEffect(() => {
     // Signal to parent that map has mounted and is ready
@@ -166,8 +169,8 @@ export function GoHMap({
         })}
       </MapContainer>
 
-      {/* Legend */}
-      <div style={{
+      {/* Legend — hidden when showLegend=false (e.g. DashboardV2 full-bleed map) */}
+      {showLegend && <div style={{
         position: 'absolute', bottom: 16, left: 16, zIndex: 1000,
         background: isDark ? 'rgba(10,10,10,0.85)' : 'rgba(255,255,255,0.92)',
         border: isDark ? '1px solid #1f2937' : '1px solid #e5e7eb',
@@ -199,7 +202,7 @@ export function GoHMap({
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

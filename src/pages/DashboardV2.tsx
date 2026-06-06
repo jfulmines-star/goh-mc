@@ -28,12 +28,19 @@ interface MapPin {
   name: string;
   displayName?: string;
   address?: string;
-  role: 'resident' | 'provider';
+  role: 'resident' | 'provider' | 'active_job';
   ts?: number;
 }
 
+interface RawPinsData {
+  residents: Array<{ lat: number; lng: number; name?: string | null; displayName?: string | null; address?: string | null; created_at?: string | null }>;
+  providers: Array<{ lat: number; lng: number; name?: string | null; displayName?: string | null; address?: string | null; created_at?: string | null }>;
+  activeJobs?: Array<{ lat: number; lng: number; address?: string | null }>;
+}
 interface MapPinsResponse {
-  pins: MapPin[];
+  data?: RawPinsData;
+  // legacy shape fallback
+  pins?: MapPin[];
   cached?: boolean;
 }
 
@@ -93,7 +100,32 @@ export function DashboardV2() {
     staleTime: 15_000,
   });
 
-  const pins: MapPin[] = pinsData?.pins ?? [];
+  // API returns { data: { residents, providers, activeJobs } }
+  const raw = pinsData?.data;
+  const pins: MapPin[] = [
+    ...(raw?.residents ?? []).map(r => ({
+      lat: r.lat, lng: r.lng,
+      name: r.name ?? 'Resident',
+      displayName: r.displayName ?? undefined,
+      address: r.address ?? undefined,
+      role: 'resident' as const,
+      ts: r.created_at ? new Date(r.created_at).getTime() : undefined,
+    })),
+    ...(raw?.providers ?? []).map(p => ({
+      lat: p.lat, lng: p.lng,
+      name: p.name ?? 'Provider',
+      displayName: p.displayName ?? undefined,
+      address: p.address ?? undefined,
+      role: 'provider' as const,
+      ts: p.created_at ? new Date(p.created_at).getTime() : undefined,
+    })),
+    ...(raw?.activeJobs ?? []).map(j => ({
+      lat: j.lat, lng: j.lng,
+      name: 'Active Job',
+      address: j.address ?? undefined,
+      role: 'active_job' as const,
+    })),
+  ];
 
   return (
     <div style={{
@@ -129,6 +161,8 @@ export function DashboardV2() {
             mapStyle="dark"
             height="100%"
             scrollWheelZoom
+            showDemo={false}
+            showLegend={false}
           />
         </Suspense>
       </div>
