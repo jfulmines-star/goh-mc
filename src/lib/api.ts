@@ -181,8 +181,9 @@ export function getMapPins(bustCache?: boolean) {
   }>('/map-pins', { bustCache });
 }
 
-export function getRevenue(period: 'day' | 'week' | 'month' = 'week', bustCache?: boolean) {
-  return request<import('../types/mc').RevenueData>(`/revenue?period=${period}`, { bustCache });
+export async function getRevenue(period: 'day' | 'week' | 'month' = 'week', bustCache?: boolean) {
+  const env = await request<{ data: import('../types/mc').RevenueData; cached?: boolean }>(`/revenue?period=${period}`, { bustCache });
+  return env.data;
 }
 
 export function getScout(bustCache?: boolean) {
@@ -193,8 +194,10 @@ export function getScoutCallThemes(callId: string) {
   return request<{ themes: string | null; transcript?: string }>(`/scout?callId=${encodeURIComponent(callId)}`);
 }
 
-export function getAnalytics(bustCache?: boolean) {
-  return request<import('../types/mc').AnalyticsData>('/posthog', { bustCache });
+export async function getAnalytics(bustCache?: boolean) {
+  const env = await request<{ data: import('../types/mc').AnalyticsData; cached?: boolean }>('/posthog', { bustCache });
+  // Some endpoints return unwrapped, handle both
+  return (env as unknown as { data?: import('../types/mc').AnalyticsData }).data ?? (env as unknown as import('../types/mc').AnalyticsData);
 }
 
 export function getPostHog() {
