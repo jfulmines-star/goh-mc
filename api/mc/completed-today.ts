@@ -1,5 +1,9 @@
+/**
+ * api/mc/completed-today.ts — Bookings completed today (NY timezone).
+ * Auth: X-MC-Token (V2).
+ */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { requireAuth } from './_auth';
+import { requireMCAuth } from './lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getTodayNYRange(): { start: string; end: string } {
@@ -11,7 +15,7 @@ function getTodayNYRange(): { start: string; end: string } {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!requireAuth(req, res)) return;
+  if (!await requireMCAuth(req, res)) return;
 
   const supabase = createClient(
     process.env.SUPABASE_URL!,
@@ -24,14 +28,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data, error } = await supabase
       .from('bookings')
       .select(`
-        id,
-        address,
-        service_type,
-        price,
-        approved_at,
-        after_photo_geo_flagged,
-        before_photo_url,
-        after_photo_url,
+        id, address, service_type:service, price, approved_at,
+        after_photo_geo_flagged, before_photo_url, after_photo_url,
         provider_profiles!bookings_provider_id_fkey(gamertag)
       `)
       .eq('status', 'completed')

@@ -1,0 +1,5 @@
+# Sacred files — never touch without explicit instruction from JJ
+# One path per line. Kit enforces this during verification.
+api/mc/_auth.ts
+api/mc/auth.ts
+vercel.json

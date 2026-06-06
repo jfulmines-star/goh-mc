@@ -1,4 +1,4 @@
-// Shared MC type definitions
+// Shared MC type definitions (V2)
 
 export interface CommandStripData {
   residents: number;
@@ -19,6 +19,7 @@ export interface Booking {
   zip?: string;
   service_type: string;
   price: number | null;
+  total_amount?: number | null;
   status: BookingStatus;
   provider_id: string | null;
   charged_at: string | null;
@@ -58,6 +59,16 @@ export interface Alert {
   created_at: string;
 }
 
+export interface Sev1Incident {
+  id: string;
+  detected_at: string;
+  resolved_at: string | null;
+  description: string;
+  actions_taken: string | null;
+  created_by: string;
+  created_at: string;
+}
+
 export type AlertType =
   | 'unmatched_critical'
   | 'unmatched_warning'
@@ -66,17 +77,84 @@ export type AlertType =
   | 'dispute'
   | 'provider_not_onboarded'
   | 'new_resident'
-  | 'new_provider';
+  | 'new_provider'
+  | 'sev1'
+  | 'sev2'
+  | 'sev3'
+  | 'sev4'
+  | 'sev5';
 
 export type Lens = 'now' | 'today' | 'trend';
 
 export type Tab =
   | 'pulse'
   | 'bookings'
-  | 'alerts'
-  | 'posthog'
-  | 'bloom'
-  | 'glossary'
+  | 'revenue'
   | 'scout'
-  | 'providers'
-  | 'residents';
+  | 'analytics'
+  | 'bloom'
+  | 'alerts';
+
+// Revenue types
+export interface RevenueBucket {
+  label: string;
+  total_revenue: number;
+  goh_margin: number;
+  lawn_cut_revenue: number;
+  landscaping_revenue: number;
+  booking_count: number;
+}
+
+export interface RevenueData {
+  period: 'day' | 'week' | 'month';
+  buckets: RevenueBucket[];
+  summary: {
+    total_revenue_all_time: number;
+    total_payouts_all_time: number;
+    total_goh_margin_all_time: number;
+    commission_rate: number | null;
+    commission_rate_warning: boolean;
+  };
+  revenue_source: string;
+  cached_at: string;
+}
+
+// Scout types
+export interface ScoutCall {
+  id: string;
+  startedAt?: string;
+  endedAt?: string;
+  durationSeconds?: number;
+  status?: string;
+  endedReason?: string;
+  summary?: string;
+  hasTranscript: boolean;
+}
+
+export interface ScoutData {
+  calls: ScoutCall[];
+  stats: {
+    total_calls: number;
+    avg_duration_seconds: number | null;
+    calls_by_day: Array<{ date: string; count: number }>;
+  };
+  cached_at: string;
+}
+
+// Analytics types
+export interface AnalyticsData {
+  available: boolean;
+  message?: string;
+  projectId?: string;
+  dau?: number;
+  wau?: number;
+  mau?: number;
+  webSessions?: number;
+  appSessions?: number;
+  webVsApp?: { web: number; app: number };
+  eventCounts?: Record<string, number>;
+  funnel?: Array<{ step: string; count: number; conversionPct: number }>;
+  topPages?: Array<{ page: string; views: number }>;
+  dateRange?: { from: string; to: string };
+  cached_at?: string;
+}

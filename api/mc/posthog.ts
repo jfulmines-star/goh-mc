@@ -1,128 +1,138 @@
+/**
+ * api/mc/posthog.ts — PostHog analytics data.
+ * Auth: X-MC-Token (V2). Cache TTL: 15 min.
+ */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createHmac } from 'crypto';
+import { requireMCAuth } from './lib/auth.js';
+import { withCache, cacheKey, TTL } from '../_lib/redis-cache.js';
 
-const _SC = 'goh_mc_session';
-function _auth(req: import('@vercel/node').VercelRequest, res: import('@vercel/node').VercelResponse): boolean {
-  const sec = process.env.MC_SESSION_SECRET;
-  if (!sec) { res.status(500).json({ error: 'Not configured' }); return false; }
-  const ch = req.headers['cookie'] as string | undefined;
-  if (!ch) { res.status(401).json({ error: 'Unauthorized' }); return false; }
-  let tok = '';
-  ch.split(';').forEach((p: string) => { const i = p.indexOf('='); if (i < 0) return; if (p.slice(0,i).trim() === _SC) tok = decodeURIComponent(p.slice(i+1).trim()); });
-  if (!tok) { res.status(401).json({ error: 'Unauthorized' }); return false; }
-  const ld = tok.lastIndexOf('.');
-  if (ld < 0) { res.status(401).json({ error: 'Bad token' }); return false; }
-  let pl: string;
-  try { pl = Buffer.from(tok.slice(0,ld), 'base64').toString(); } catch { res.status(401).json({ error: 'Bad token' }); return false; }
-  
-  if (createHmac('sha256', sec).update(pl).digest('hex') !== tok.slice(ld+1)) { res.status(401).json({ error: 'Bad sig' }); return false; }
-  const parts = pl.split(':');
-  if (parts[0] !== 'authenticated' || isNaN(+parts[1]) || Date.now() > +parts[1]) { res.status(401).json({ error: 'Expired' }); return false; }
-  return true;
-}
+const PH_APP_HOST = 'https://app.posthog.com';
 
-
-const PH_HOST = 'https://us.i.posthog.com';
-const PH_API_KEY = process.env.POSTHOG_API_KEY ?? 'phc_viDvHb8XaEWDnKA3kH8uMgBNC7cakeV7UoHpje5ear3F';
-
-async function phGet(path: string): Promise<unknown> {
-  const url = `${PH_HOST}${path}`;
+async function phGet(path: string, apiKey: string): Promise<unknown> {
+  const url = `${PH_APP_HOST}${path}`;
   const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${PH_API_KEY}`,
-    },
+    headers: { Authorization: `Bearer ${apiKey}` },
   });
   if (!res.ok) throw new Error(`PostHog ${res.status}: ${res.statusText}`);
   return res.json();
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!_auth(req, res)) return;
+  if (!await requireMCAuth(req, res)) return;
+
+  const bustCache = req.headers['x-mc-bust'] === '1';
+
+  const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
+  const projectId = process.env.POSTHOG_PROJECT_ID;
+
+  if (!apiKey || !projectId) {
+    return res.status(200).json({ available: false, message: 'PostHog not configured' });
+  }
 
   try {
-    // Fetch project list to get project ID
-    const projectsData = await phGet('/api/projects/') as { results?: Array<{ id: number; name: string }> };
-    const project = projectsData.results?.[0];
-
-    if (!project) {
-      return res.status(200).json({
-        available: false,
-        message: 'No PostHog projects found',
-      });
-    }
-
-    const projectId = project.id;
-
-    // Build date range for today
+    const result = await withCache(
+      cacheKey('posthog', 'combined'),
+      TTL.POSTHOG,
+      async () => {
     const today = new Date().toISOString().split('T')[0];
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
-    // Fetch event counts for key events
     const eventNames = ['signup_complete', 'booking_created', 'photo_submitted', 'job_completed'];
 
-    const eventCountsPromises = eventNames.map(event =>
-      phGet(`/api/projects/${projectId}/insights/trend/?events=[{"id":"${event}","type":"events"}]&date_from=${today}&date_to=${today}`)
-        .catch(() => null)
+    const eventCountsResults = await Promise.all(
+      eventNames.map(event =>
+        phGet(
+          `/api/projects/${projectId}/insights/trend/?events=[{"id":"${event}","type":"events"}]&date_from=${today}&date_to=${today}`,
+          apiKey
+        ).catch(() => null)
+      )
     );
 
-    // Sessions today
-    const sessionsPromise = phGet(
-      `/api/projects/${projectId}/insights/trend/?events=[{"id":"$pageview","type":"events"}]&date_from=${today}&date_to=${today}&breakdown=$session_id`
-    ).catch(() => null);
-
-    const [eventCountsResults, _sessionsData] = await Promise.all([
-      Promise.all(eventCountsPromises),
-      sessionsPromise,
-    ]);
-
-    type PhTrendResult = {
-      result?: Array<{ data: number[]; labels: string[]; count?: number }>;
-    };
+    type PhTrendResult = { result?: Array<{ data: number[] }> };
 
     const eventCounts: Record<string, number> = {};
     eventNames.forEach((name, i) => {
       const data = eventCountsResults[i] as PhTrendResult | null;
-      const count = data?.result?.[0]?.data?.reduce((s: number, v: number) => s + v, 0) ?? 0;
-      eventCounts[name] = count;
+      eventCounts[name] = data?.result?.[0]?.data?.reduce((s: number, v: number) => s + v, 0) ?? 0;
     });
 
-    // Funnel conversion
-    const steps = ['signup_complete', 'booking_created', 'photo_submitted', 'job_completed'];
-    const funnel = steps.map((step, i) => {
+    // DAU/WAU/MAU approximations
+    let dau = 0, wau = 0, mau = 0;
+    try {
+      const dauRes = await phGet(
+        `/api/projects/${projectId}/insights/trend/?events=[{"id":"$pageview","type":"events"}]&date_from=${today}&date_to=${today}`,
+        apiKey
+      ) as PhTrendResult;
+      dau = dauRes.result?.[0]?.data?.reduce((s: number, v: number) => s + v, 0) ?? 0;
+
+      const wauRes = await phGet(
+        `/api/projects/${projectId}/insights/trend/?events=[{"id":"$pageview","type":"events"}]&date_from=${sevenDaysAgo}&date_to=${today}`,
+        apiKey
+      ) as PhTrendResult;
+      wau = wauRes.result?.[0]?.data?.reduce((s: number, v: number) => s + v, 0) ?? 0;
+    } catch { /* ignore */ }
+
+    mau = wau; // approximation without 30d breakdown
+
+    const funnel = eventNames.map((step, i) => {
       const count = eventCounts[step] ?? 0;
-      const prevCount = i === 0 ? count : (eventCounts[steps[i - 1]] ?? count);
+      const prevCount = i === 0 ? count : (eventCounts[eventNames[i - 1]] ?? count);
       const pct = prevCount > 0 ? Math.round((count / prevCount) * 100) : 0;
       return { step, count, conversionPct: pct };
     });
 
-    // Fetch unique users (approximation via insight)
-    let uniqueUsers = 0;
-    let sessions = 0;
+    // Top pages
+    let topPages: Array<{ page: string; views: number }> = [];
     try {
-      const uniqRes = await phGet(
-        `/api/projects/${projectId}/insights/trend/?events=[{"id":"$pageview","type":"events"}]&date_from=${today}&date_to=${today}&formula=unique_sessions`
-      ) as PhTrendResult;
-      uniqueUsers = uniqRes.result?.[0]?.data?.reduce((s: number, v: number) => s + v, 0) ?? 0;
-      sessions = uniqueUsers; // close enough without session breakdown
-    } catch {
-      // ignore
-    }
+      type PgRes = { result?: Array<{ breakdown_value: string; count: number }> };
+      const pagesRes = await phGet(
+        `/api/projects/${projectId}/insights/trend/?events=[{"id":"$pageview","type":"events"}]&date_from=${sevenDaysAgo}&date_to=${today}&breakdown=$current_url`,
+        apiKey
+      ) as PgRes;
+      topPages = (pagesRes.result ?? []).slice(0, 5).map(p => ({ page: p.breakdown_value, views: p.count }));
+    } catch { /* ignore */ }
 
-    return res.status(200).json({
-      available: true,
-      projectId,
-      projectName: project.name,
-      today: { sessions, uniqueUsers },
-      eventCounts,
-      funnel,
-      retentionNote: 'Retention data available after 7+ days of tracking',
-      dateRange: { from: sevenDaysAgo, to: today },
-    });
+    // Web vs App split — breakdown $lib property
+    let webVsApp: { web: number; app: number } = { web: 0, app: 0 };
+    try {
+      type LibRes = { result?: Array<{ breakdown_value: string; data: number[] }> };
+      const libRes = await phGet(
+        `/api/projects/${projectId}/insights/trend/?events=[{"id":"$pageview","type":"events"}]&date_from=${sevenDaysAgo}&date_to=${today}&breakdown=$lib`,
+        apiKey
+      ) as LibRes;
+      const results = libRes.result ?? [];
+      for (const bucket of results) {
+        const total = (bucket.data ?? []).reduce((s: number, v: number) => s + v, 0);
+        if (bucket.breakdown_value === 'web') {
+          webVsApp.web += total;
+        } else if (bucket.breakdown_value === 'posthog-react-native') {
+          webVsApp.app += total;
+        }
+      }
+    } catch { /* ignore — return zero counts */ }
+
+      return {
+        available: true,
+        projectId,
+        dau,
+        wau,
+        mau,
+        webSessions: webVsApp.web,
+        appSessions: webVsApp.app,
+        webVsApp,
+        eventCounts,
+        funnel,
+        topPages,
+        dateRange: { from: sevenDaysAgo, to: today },
+        retentionNote: 'Retention data available after 7+ days of tracking',
+        cached_at: new Date().toISOString(),
+      };
+    },
+    { bustCache }
+  );
+    return res.status(200).json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error';
-    return res.status(200).json({
-      available: false,
-      message: `PostHog data unavailable — ${msg}`,
-    });
+    return res.status(200).json({ available: false, message: `PostHog data unavailable — ${msg}` });
   }
 }

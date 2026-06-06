@@ -54,9 +54,9 @@ export function BloomTab() {
       {/* Toast */}
       {toastMsg && (
         <div style={{
-          position: 'fixed', bottom: 24, right: 24, background: '#111827', color: '#fff',
+          position: 'fixed', bottom: 24, right: 24, background: '#0d1a2a', color: '#e2e8f0',
           padding: '12px 20px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-          zIndex: 1000, boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+          zIndex: 1000, boxShadow: '0 4px 12px rgba(0,0,0,0.5)', border: '1px solid #1a2f45',
         }}>
           {toastMsg}
         </div>
@@ -65,26 +65,26 @@ export function BloomTab() {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#111827' }}>Bloom</h2>
-          <p style={{ margin: '2px 0 0', fontSize: 13, color: '#6b7280' }}>Post-service outreach — review + referral</p>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#e2e8f0' }}>Bloom</h2>
+          <p style={{ margin: '2px 0 0', fontSize: 13, color: '#4a6580' }}>Post-service outreach — review + referral</p>
         </div>
-        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '10px 16px', textAlign: 'center' }}>
-          <p style={{ margin: 0, fontSize: 22, fontWeight: 900, color: '#16a34a' }}>{bloomSentThisWeek}</p>
-          <p style={{ margin: '2px 0 0', fontSize: 11, color: '#16a34a', fontWeight: 600 }}>Sent this week</p>
+        <div style={{ background: 'rgba(81,192,131,0.08)', border: '1px solid rgba(81,192,131,0.3)', borderRadius: 8, padding: '10px 16px', textAlign: 'center' }}>
+          <p style={{ margin: 0, fontSize: 22, fontWeight: 900, color: '#51C083' }}>{bloomSentThisWeek}</p>
+          <p style={{ margin: '2px 0 0', fontSize: 11, color: '#51C083', fontWeight: 600 }}>Sent this week</p>
         </div>
       </div>
 
       {/* Note */}
       {!bloomColumnExists && note && (
-        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#92400e' }}>
+        <div style={{ background: '#2a1a08', border: '1px solid #78350f', borderRadius: 8, padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#fbbf24' }}>
           ⚠️ {note}
         </div>
       )}
 
       {/* Error */}
       {error && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#b91c1c' }}>
-          {error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#b91c1c', textDecoration: 'underline' }}>retry</button>
+        <div style={{ background: '#2a1010', border: '1px solid #7f1d1d', borderRadius: 8, padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#f87171' }}>
+          {error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button>
         </div>
       )}
 
@@ -96,20 +96,20 @@ export function BloomTab() {
       )}
 
       {!loading && !error && bookings.length === 0 && (
-        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '32px', textAlign: 'center' }}>
+        <div style={{ background: 'rgba(81,192,131,0.08)', border: '1px solid rgba(81,192,131,0.3)', borderRadius: 8, padding: '32px', textAlign: 'center' }}>
           <span style={{ fontSize: 24 }}>🌸</span>
-          <p style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 600, color: '#166534' }}>All blooms sent!</p>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#4ade80' }}>No pending post-service outreach</p>
+          <p style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 600, color: '#51C083' }}>All blooms sent!</p>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#4a6580' }}>No pending post-service outreach</p>
         </div>
       )}
 
       {!loading && !error && bookings.length > 0 && (
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+        <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ background: '#f9fafb' }}>
+              <tr style={{ background: '#0d1a2a' }}>
                 {['Resident', 'ZIP', 'Service', 'Completed', 'Price', 'Action'].map(h => (
-                  <th key={h} style={{ padding: '10px 12px', fontSize: 11, fontWeight: 600, color: '#6b7280', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>{h}</th>
+                  <th key={h} style={{ padding: '10px 12px', fontSize: 11, fontWeight: 600, color: '#4a6580', textAlign: 'left', borderBottom: '1px solid #1a2f45' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -117,12 +117,12 @@ export function BloomTab() {
               {bookings.map(b => {
                 const resident = (b.resident_profiles as { first_name?: string } | null)?.first_name ?? '—';
                 return (
-                  <tr key={b.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#111827' }}>{resident}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#374151' }}>{b.zip ?? '—'}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#374151' }}>{formatService(b.service_type)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#6b7280' }}>{formatTime(b.approved_at)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600 }}>{formatCurrency(b.price)}</td>
+                  <tr key={b.id} style={{ borderBottom: '1px solid #1a2f45' }}>
+                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{resident}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#94a3b8' }}>{b.zip ?? '—'}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#94a3b8' }}>{formatService(b.service_type)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#4a6580' }}>{formatTime(b.approved_at)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{formatCurrency(b.price)}</td>
                     <td style={{ padding: '10px 12px' }}>
                       <button
                         onClick={() => void handleFireBloom(b.id)}
@@ -131,10 +131,10 @@ export function BloomTab() {
                           padding: '5px 14px',
                           borderRadius: 6,
                           border: 'none',
-                          background: '#16a34a',
-                          color: '#fff',
+                          background: '#51C083',
+                          color: '#0a1220',
                           fontSize: 12,
-                          fontWeight: 600,
+                          fontWeight: 700,
                           cursor: sending === b.id ? 'default' : 'pointer',
                           opacity: sending === b.id ? 0.6 : 1,
                         }}

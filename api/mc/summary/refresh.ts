@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { requireAuth } from '../_auth';
+import { requireMCAuth } from '../lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getTodayNYRange(): { start: string; end: string } {
@@ -19,7 +19,8 @@ function formatCurrency(n: number): string {
   return `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 }
 
-async function generateSummary(supabase: ReturnType<typeof createClient>): Promise<string> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function generateSummary(supabase: ReturnType<typeof createClient<any>>): Promise<string> {
   const today = getTodayNYRange();
 
   const [bookingsTodayRes, pendingRes, gmvRes, weekBookingsRes] = await Promise.all([
@@ -52,12 +53,12 @@ async function generateSummary(supabase: ReturnType<typeof createClient>): Promi
   }
 
   if (pending.length > 0) {
-    const oldest = [...pending].sort((a: { created_at: string }, b: { created_at: string }) =>
+    const oldest = ([...pending] as Array<{ created_at: string; address: string }>).sort((a, b) =>
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     )[0];
     const waitMin = relativeMinutes(oldest.created_at);
     const waitStr = waitMin >= 60 ? `${Math.floor(waitMin / 60)}h ${waitMin % 60}min` : `${waitMin} min`;
-    const streetAddr = (oldest.address as string)?.split(',')[0] ?? 'unknown address';
+    const streetAddr = oldest.address?.split(',')[0] ?? 'unknown address';
     parts.push(`${pending.length} unmatched — oldest waiting ${waitStr} at ${streetAddr}.`);
   }
 
@@ -75,7 +76,7 @@ const RATE_LIMIT_MS = 5 * 60 * 1000;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (!requireAuth(req, res)) return;
+  if (!await requireMCAuth(req, res)) return;
 
   const supabase = createClient(
     process.env.SUPABASE_URL!,

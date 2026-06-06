@@ -1,26 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createHmac } from 'crypto';
+import { requireMCAuth } from './lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
-
-const _SC = 'goh_mc_session';
-function _auth(req: import('@vercel/node').VercelRequest, res: import('@vercel/node').VercelResponse): boolean {
-  const sec = process.env.MC_SESSION_SECRET;
-  if (!sec) { res.status(500).json({ error: 'Not configured' }); return false; }
-  const ch = req.headers['cookie'] as string | undefined;
-  if (!ch) { res.status(401).json({ error: 'Unauthorized' }); return false; }
-  let tok = '';
-  ch.split(';').forEach((p: string) => { const i = p.indexOf('='); if (i < 0) return; if (p.slice(0,i).trim() === _SC) tok = decodeURIComponent(p.slice(i+1).trim()); });
-  if (!tok) { res.status(401).json({ error: 'Unauthorized' }); return false; }
-  const ld = tok.lastIndexOf('.');
-  if (ld < 0) { res.status(401).json({ error: 'Bad token' }); return false; }
-  let pl: string;
-  try { pl = Buffer.from(tok.slice(0,ld), 'base64').toString(); } catch { res.status(401).json({ error: 'Bad token' }); return false; }
-  
-  if (createHmac('sha256', sec).update(pl).digest('hex') !== tok.slice(ld+1)) { res.status(401).json({ error: 'Bad sig' }); return false; }
-  const parts = pl.split(':');
-  if (parts[0] !== 'authenticated' || isNaN(+parts[1]) || Date.now() > +parts[1]) { res.status(401).json({ error: 'Expired' }); return false; }
-  return true;
-}
 
 
 function getTodayNYRange(): { start: string; end: string } {
@@ -128,7 +108,7 @@ function buildEvents(bookings: BookingRow[]): EventEntry[] {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!_auth(req, res)) return;
+  if (!await requireMCAuth(req, res)) return;
 
   const supabase = createClient(
     process.env.SUPABASE_URL!,
@@ -162,7 +142,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .order('created_at', { ascending: false }),
     ]);
 
-    const events = buildEvents((bookingsRes.data ?? []) as BookingRow[]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const events = buildEvents((bookingsRes.data ?? []) as unknown as BookingRow[]);
 
     return res.status(200).json({
       events,

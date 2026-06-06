@@ -1,18 +1,123 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertTriangle } from 'lucide-react';
-import { getSummary, refreshSummary, getActiveJobs, getCompletedToday, getEventStream, getTrend } from '../lib/api';
+import { getSummary, refreshSummary, getActiveJobs, getCompletedToday, getEventStream, getTrend, getMapPins } from '../lib/api';
 import type { Booking } from '../types/mc';
 import { StatusPill } from '../components/StatusPill';
 import { BookingDrawer } from '../components/BookingDrawer';
 import { SkeletonCard } from '../components/SkeletonRow';
 import { formatCurrency, formatTime, waitTime, formatService } from '../lib/format';
+import { GoHMap } from '../components/GoHMap';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer
 } from 'recharts';
 
 type Lens = 'now' | 'today' | 'trend';
 
-// ─── Summary Block ───────────────────────────────────────────────────────────
+// Demo pins — Ransom Oaks area (East Amherst / Williamsville, NY)
+const DEMO_PINS = [
+  { lat: 42.9701, lng: -78.6987, name: 'Demo Resident A', role: 'resident' as const, demo: true },
+  { lat: 42.9655, lng: -78.7102, name: 'Demo Provider 1', role: 'provider' as const, demo: true },
+  { lat: 42.9730, lng: -78.6850, name: 'Demo Resident B', role: 'resident' as const, demo: true },
+  { lat: 42.9610, lng: -78.7200, name: 'Demo Provider 2', role: 'provider' as const, demo: true },
+  { lat: 42.9680, lng: -78.6940, name: 'Demo Resident C', role: 'resident' as const, demo: true },
+];
+
+// ─── Map Section ──────────────────────────────────────────────────────────────
+
+function MapSection() {
+  const [pinsData, setPinsData] = useState<{
+    residents: Array<{ id: string; first_name: string | null; lat: number; lng: number; created_at: string }>;
+    providers: Array<{ id: string; first_name: string | null; lat: number; lng: number; created_at: string; status?: string }>;
+    capped?: { residents: boolean; providers: boolean };
+    cached_at?: string;
+  } | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+
+  function loadPins(bust = false) {
+    getMapPins(bust)
+      .then(d => {
+        setPinsData(d);
+        setLastUpdated(d.cached_at ?? new Date().toISOString());
+      })
+      .catch(() => setPinsData({ residents: [], providers: [] }));
+  }
+
+  useEffect(() => { loadPins(); }, []);
+
+  const realPins = pinsData
+    ? [
+        ...pinsData.residents.map(r => ({
+          lat: r.lat,
+          lng: r.lng,
+          name: r.first_name ?? 'Resident',
+          role: 'resident' as const,
+          ts: new Date(r.created_at).getTime(),
+        })),
+        ...pinsData.providers.map(p => ({
+          lat: p.lat,
+          lng: p.lng,
+          name: p.first_name ?? 'Provider',
+          role: 'provider' as const,
+          ts: new Date(p.created_at).getTime(),
+        })),
+      ]
+    : [];
+
+  const resCount = pinsData?.residents.length ?? 0;
+  const provCount = pinsData?.providers.length ?? 0;
+  const resCapped = pinsData?.capped?.residents;
+  const provCapped = pinsData?.capped?.providers;
+
+  return (
+    <div style={{
+      background: '#111f30',
+      border: '1px solid #1a2f45',
+      borderRadius: 12,
+      overflow: 'hidden',
+      marginBottom: 24,
+      height: 380,
+    }}>
+      <div style={{ padding: '12px 16px', borderBottom: '1px solid #1a2f45', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+          Member Map
+        </span>
+        <span style={{ fontSize: 11, color: '#4a6580' }}>
+          {pinsData
+            ? `${resCount}${resCapped ? '+' : ''} residents · ${provCount}${provCapped ? '+' : ''} providers`
+            : 'Loading…'}
+          {(resCapped || provCapped) && (
+            <span style={{ marginLeft: 4, color: '#f59e0b' }}>
+              {resCapped && `Showing 500 most recent residents. `}
+              {provCapped && `Showing 500 most recent providers.`}
+            </span>
+          )}
+        </span>
+        {lastUpdated && (
+          <span style={{ marginLeft: 'auto', fontSize: 10, color: '#4a6580' }}>
+            Updated {formatTime(lastUpdated)}
+          </span>
+        )}
+        <button
+          onClick={() => loadPins(true)}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#4a6580', padding: 4 }}
+          title="Refresh map"
+        >
+          <RefreshCw size={11} />
+        </button>
+      </div>
+      <div style={{ height: 'calc(380px - 41px)' }}>
+        <GoHMap
+          pins={realPins}
+          demoPins={DEMO_PINS}
+          showDemo={true}
+          mapStyle="dark"
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── Summary Block ────────────────────────────────────────────────────────────
 
 function SummaryBlock() {
   const [summary, setSummary] = useState<string | null>(null);
@@ -55,18 +160,18 @@ function SummaryBlock() {
 
   return (
     <div style={{
-      background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: 8,
+      background: 'rgba(81,192,131,0.08)', border: '1.5px solid rgba(81,192,131,0.3)', borderRadius: 8,
       padding: '16px 20px', marginBottom: 20,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
         <span style={{ fontSize: 14 }}>🤖</span>
-        <span style={{ fontSize: 12, fontWeight: 700, color: '#166534' }}>Kit Summary</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#51C083' }}>Kit Summary</span>
         <button
           onClick={() => void handleRefresh()}
           disabled={refreshing}
           style={{
-            marginLeft: 'auto', background: 'none', border: '1px solid #86efac',
-            borderRadius: 6, padding: '3px 10px', cursor: 'pointer', color: '#166534',
+            marginLeft: 'auto', background: 'none', border: '1px solid rgba(81,192,131,0.3)',
+            borderRadius: 6, padding: '3px 10px', cursor: 'pointer', color: '#51C083',
             fontSize: 11, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4,
           }}
         >
@@ -76,20 +181,20 @@ function SummaryBlock() {
       </div>
       {loading && <SkeletonCard height={40} />}
       {!loading && error && (
-        <p style={{ color: '#b91c1c', fontSize: 13 }}>{error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#b91c1c', textDecoration: 'underline' }}>retry</button></p>
+        <p style={{ color: '#f87171', fontSize: 13 }}>{error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button></p>
       )}
       {!loading && summary && (
         <>
-          <p style={{ margin: 0, fontSize: 14, color: '#166534', lineHeight: 1.6 }}>{summary}</p>
+          <p style={{ margin: 0, fontSize: 14, color: '#51C083', lineHeight: 1.6 }}>{summary}</p>
           {generatedAt && (
-            <p style={{ margin: '6px 0 0', fontSize: 11, color: '#4ade80' }}>
+            <p style={{ margin: '6px 0 0', fontSize: 11, color: '#4a6580' }}>
               Generated {formatTime(generatedAt)}
             </p>
           )}
         </>
       )}
       {rateLimited && (
-        <p style={{ margin: '6px 0 0', fontSize: 11, color: '#b45309' }}>⏱ {rateLimited}</p>
+        <p style={{ margin: '6px 0 0', fontSize: 11, color: '#f59e0b' }}>⏱ {rateLimited}</p>
       )}
     </div>
   );
@@ -127,9 +232,9 @@ function ActiveJobsFeed({ onRowClick }: { onRowClick: (id: string) => void }) {
   return (
     <div style={{ marginBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Active Jobs</span>
-        {!loading && <span style={{ fontSize: 11, color: '#9ca3af' }}>({jobs.length})</span>}
-        <button onClick={() => void load()} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Active Jobs</span>
+        {!loading && <span style={{ fontSize: 11, color: '#4a6580' }}>({jobs.length})</span>}
+        <button onClick={() => void load()} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#4a6580' }}>
           <RefreshCw size={12} />
         </button>
       </div>
@@ -141,24 +246,24 @@ function ActiveJobsFeed({ onRowClick }: { onRowClick: (id: string) => void }) {
       )}
 
       {!loading && error && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '12px 16px', fontSize: 13, color: '#b91c1c' }}>
-          {error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#b91c1c', textDecoration: 'underline' }}>retry</button>
+        <div style={{ background: '#2a1010', border: '1px solid #7f1d1d', borderRadius: 8, padding: '12px 16px', fontSize: 13, color: '#f87171' }}>
+          {error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button>
         </div>
       )}
 
       {!loading && !error && jobs.length === 0 && (
-        <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8, padding: '20px', textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
+        <div style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 8, padding: '20px', textAlign: 'center', color: '#4a6580', fontSize: 13 }}>
           No active jobs
         </div>
       )}
 
       {!loading && !error && jobs.length > 0 && (
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+        <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ background: '#f9fafb' }}>
+              <tr style={{ background: '#0d1a2a' }}>
                 {['Time', 'Address', 'Service', 'Price', 'Status', 'Provider', 'Wait'].map(h => (
-                  <th key={h} style={{ padding: '8px 12px', fontSize: 11, fontWeight: 600, color: '#6b7280', textAlign: 'left', whiteSpace: 'nowrap' }}>{h}</th>
+                  <th key={h} style={{ padding: '8px 12px', fontSize: 11, fontWeight: 600, color: '#4a6580', textAlign: 'left', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -170,17 +275,17 @@ function ActiveJobsFeed({ onRowClick }: { onRowClick: (id: string) => void }) {
                   <tr
                     key={j.id}
                     onClick={() => onRowClick(j.id)}
-                    style={{ borderTop: '1px solid #f3f4f6', cursor: 'pointer' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
+                    style={{ borderTop: '1px solid #1a2f45', cursor: 'pointer' }}
+                    onMouseEnter={e => (e.currentTarget.style.background = '#0d1a2a')}
                     onMouseLeave={e => (e.currentTarget.style.background = '')}
                   >
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#6b7280', whiteSpace: 'nowrap' }}>{formatTime(j.created_at)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 13, color: '#111827', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{street}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#374151' }}>{formatService(j.service_type)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#111827' }}>{formatCurrency(j.price)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#4a6580', whiteSpace: 'nowrap' }}>{formatTime(j.created_at)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 13, color: '#e2e8f0', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{street}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#94a3b8' }}>{formatService(j.service_type)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{formatCurrency(j.price)}</td>
                     <td style={{ padding: '10px 12px' }}><StatusPill status={j.status} /></td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: provider === 'Unmatched' ? '#9ca3af' : '#374151', fontStyle: provider === 'Unmatched' ? 'italic' : 'normal' }}>{provider}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#6b7280', whiteSpace: 'nowrap' }}>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: provider === 'Unmatched' ? '#4a6580' : '#94a3b8', fontStyle: provider === 'Unmatched' ? 'italic' : 'normal' }}>{provider}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#4a6580', whiteSpace: 'nowrap' }}>
                       <WaitFlag createdAt={j.created_at} status={j.status} />
                       {' '}{waitTime(j.created_at)}
                     </td>
@@ -212,25 +317,25 @@ function CompletedToday({ onRowClick }: { onRowClick: (id: string) => void }) {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Completed Today</span>
-        {!loading && <span style={{ fontSize: 11, color: '#9ca3af' }}>({completed.length})</span>}
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Completed Today</span>
+        {!loading && <span style={{ fontSize: 11, color: '#4a6580' }}>({completed.length})</span>}
       </div>
 
       {loading && <SkeletonCard height={52} />}
-      {!loading && error && <p style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+      {!loading && error && <p style={{ color: '#f87171', fontSize: 13 }}>{error}</p>}
       {!loading && !error && completed.length === 0 && (
-        <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8, padding: '16px', textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
+        <div style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 8, padding: '16px', textAlign: 'center', color: '#4a6580', fontSize: 13 }}>
           No completed jobs yet today
         </div>
       )}
 
       {!loading && !error && completed.length > 0 && (
-        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+        <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr style={{ background: '#f9fafb' }}>
+              <tr style={{ background: '#0d1a2a' }}>
                 {['Completed At', 'Address', 'Service', 'Price', 'Provider', 'Photos', 'Geo'].map(h => (
-                  <th key={h} style={{ padding: '8px 12px', fontSize: 11, fontWeight: 600, color: '#6b7280', textAlign: 'left', whiteSpace: 'nowrap' }}>{h}</th>
+                  <th key={h} style={{ padding: '8px 12px', fontSize: 11, fontWeight: 600, color: '#4a6580', textAlign: 'left', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -242,28 +347,28 @@ function CompletedToday({ onRowClick }: { onRowClick: (id: string) => void }) {
                   <tr
                     key={b.id}
                     onClick={() => onRowClick(b.id)}
-                    style={{ borderTop: '1px solid #f3f4f6', cursor: 'pointer' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
+                    style={{ borderTop: '1px solid #1a2f45', cursor: 'pointer' }}
+                    onMouseEnter={e => (e.currentTarget.style.background = '#0d1a2a')}
                     onMouseLeave={e => (e.currentTarget.style.background = '')}
                   >
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#6b7280', whiteSpace: 'nowrap' }}>{formatTime(b.approved_at)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 13, color: '#111827' }}>{street}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#374151' }}>{formatService(b.service_type)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600 }}>{formatCurrency(b.price)}</td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#374151' }}>{provider}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#4a6580', whiteSpace: 'nowrap' }}>{formatTime(b.approved_at)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 13, color: '#e2e8f0' }}>{street}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#94a3b8' }}>{formatService(b.service_type)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{formatCurrency(b.price)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: '#94a3b8' }}>{provider}</td>
                     <td style={{ padding: '10px 12px' }}>
                       <div style={{ display: 'flex', gap: 4 }}>
                         {b.before_photo_url && (
-                          <img src={b.before_photo_url} alt="before" style={{ width: 32, height: 24, objectFit: 'cover', borderRadius: 3, border: '1px solid #e5e7eb', cursor: 'pointer' }}
+                          <img src={b.before_photo_url} alt="before" style={{ width: 32, height: 24, objectFit: 'cover', borderRadius: 3, border: '1px solid #1a2f45', cursor: 'pointer' }}
                             onClick={e => { e.stopPropagation(); window.open(b.before_photo_url!, '_blank'); }}
                           />
                         )}
                         {b.after_photo_url && (
-                          <img src={b.after_photo_url} alt="after" style={{ width: 32, height: 24, objectFit: 'cover', borderRadius: 3, border: '1px solid #e5e7eb', cursor: 'pointer' }}
+                          <img src={b.after_photo_url} alt="after" style={{ width: 32, height: 24, objectFit: 'cover', borderRadius: 3, border: '1px solid #1a2f45', cursor: 'pointer' }}
                             onClick={e => { e.stopPropagation(); window.open(b.after_photo_url!, '_blank'); }}
                           />
                         )}
-                        {!b.before_photo_url && !b.after_photo_url && <span style={{ fontSize: 11, color: '#d1d5db' }}>—</span>}
+                        {!b.before_photo_url && !b.after_photo_url && <span style={{ fontSize: 11, color: '#4a6580' }}>—</span>}
                       </div>
                     </td>
                     <td style={{ padding: '10px 12px', fontSize: 13 }}>
@@ -299,45 +404,45 @@ function TodayLens({ onBookingClick }: { onBookingClick: (id: string) => void })
   }, []);
 
   const eventTypeColor: Record<string, string> = {
-    created: '#6b7280',
-    completed: '#16a34a',
-    charged: '#3b82f6',
-    cancelled: '#ef4444',
+    created: '#94a3b8',
+    completed: '#51C083',
+    charged: '#60a5fa',
+    cancelled: '#f87171',
   };
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 20 }}>
       {/* Event stream */}
       <div>
-        <p style={{ fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 12 }}>Today's Event Stream</p>
+        <p style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 12 }}>Today's Event Stream</p>
         {loading && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{[1,2,3,4,5].map(i => <SkeletonCard key={i} height={40} />)}</div>}
-        {error && <p style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+        {error && <p style={{ color: '#f87171', fontSize: 13 }}>{error}</p>}
         {!loading && !error && (data?.events ?? []).length === 0 && (
-          <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8, padding: '24px', textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
+          <div style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 8, padding: '24px', textAlign: 'center', color: '#4a6580', fontSize: 13 }}>
             No activity today yet
           </div>
         )}
         {!loading && !error && (data?.events ?? []).length > 0 && (
-          <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+          <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, overflow: 'hidden' }}>
             {(data?.events ?? []).map((ev, i) => (
               <div
                 key={i}
                 onClick={() => onBookingClick(ev.booking_id)}
                 style={{
                   padding: '10px 16px',
-                  borderBottom: i < (data?.events.length ?? 0) - 1 ? '1px solid #f3f4f6' : 'none',
+                  borderBottom: i < (data?.events.length ?? 0) - 1 ? '1px solid #1a2f45' : 'none',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'flex-start',
                   gap: 12,
                 }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
+                onMouseEnter={e => (e.currentTarget.style.background = '#0d1a2a')}
                 onMouseLeave={e => (e.currentTarget.style.background = '')}
               >
-                <span style={{ fontSize: 11, color: '#9ca3af', fontFamily: 'monospace', width: 60, flexShrink: 0, paddingTop: 1 }}>
+                <span style={{ fontSize: 11, color: '#4a6580', fontFamily: 'monospace', width: 60, flexShrink: 0, paddingTop: 1 }}>
                   [{ev.time}]
                 </span>
-                <span style={{ fontSize: 13, color: eventTypeColor[ev.type] ?? '#111827', flex: 1 }}>
+                <span style={{ fontSize: 13, color: eventTypeColor[ev.type] ?? '#e2e8f0', flex: 1 }}>
                   {ev.message}
                 </span>
               </div>
@@ -348,41 +453,41 @@ function TodayLens({ onBookingClick }: { onBookingClick: (id: string) => void })
 
       {/* Signups sidebar */}
       <div>
-        <p style={{ fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 12 }}>New Signups</p>
+        <p style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 12 }}>New Signups</p>
 
         {/* Residents */}
         <div style={{ marginBottom: 16 }}>
-          <p style={{ fontSize: 11, color: '#9ca3af', marginBottom: 8, fontWeight: 600 }}>
+          <p style={{ fontSize: 11, color: '#4a6580', marginBottom: 8, fontWeight: 600 }}>
             Residents ({data?.newResidents.length ?? 0})
           </p>
           {(data?.newResidents ?? []).map(r => (
-            <div key={r.id} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#111827' }}>{r.first_name ?? 'Unknown'}</p>
-              <p style={{ margin: '2px 0 0', fontSize: 11, color: '#6b7280' }}>
+            <div key={r.id} style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{r.first_name ?? 'Unknown'}</p>
+              <p style={{ margin: '2px 0 0', fontSize: 11, color: '#4a6580' }}>
                 ZIP {r.zip ?? '—'} · {r.stripe_customer_id ? '💳 CC on file' : 'No CC'} · {formatTime(r.created_at)}
               </p>
             </div>
           ))}
           {!loading && (data?.newResidents ?? []).length === 0 && (
-            <p style={{ fontSize: 12, color: '#d1d5db' }}>None today</p>
+            <p style={{ fontSize: 12, color: '#4a6580' }}>None today</p>
           )}
         </div>
 
         {/* Providers */}
         <div>
-          <p style={{ fontSize: 11, color: '#9ca3af', marginBottom: 8, fontWeight: 600 }}>
+          <p style={{ fontSize: 11, color: '#4a6580', marginBottom: 8, fontWeight: 600 }}>
             Providers ({data?.newProviders.length ?? 0})
           </p>
           {(data?.newProviders ?? []).map(p => (
-            <div key={p.id} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#111827' }}>{p.gamertag ?? 'Unknown'}</p>
-              <p style={{ margin: '2px 0 0', fontSize: 11, color: '#6b7280' }}>
+            <div key={p.id} style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{p.gamertag ?? 'Unknown'}</p>
+              <p style={{ margin: '2px 0 0', fontSize: 11, color: '#4a6580' }}>
                 ZIP {p.zip ?? '—'} · {p.stripe_onboarded ? '✅ Stripe' : '⏳ Stripe pending'} · {formatTime(p.created_at)}
               </p>
             </div>
           ))}
           {!loading && (data?.newProviders ?? []).length === 0 && (
-            <p style={{ fontSize: 12, color: '#d1d5db' }}>None today</p>
+            <p style={{ fontSize: 12, color: '#4a6580' }}>None today</p>
           )}
         </div>
       </div>
@@ -410,7 +515,7 @@ function TrendLens() {
       .finally(() => setLoading(false));
   }, []);
 
-  function Sparkline({ dataKey, label, color = '#16a34a', format = 'number' }: {
+  function Sparkline({ dataKey, label, color = '#51C083', format = 'number' }: {
     dataKey: keyof TrendDay; label: string; color?: string; format?: 'number' | 'currency' | 'percent';
   }) {
     const days = data?.days ?? [];
@@ -424,9 +529,9 @@ function TrendLens() {
     }
 
     return (
-      <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '14px 16px' }}>
-        <p style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>{label}</p>
-        <p style={{ fontSize: 22, fontWeight: 800, color: '#111827', margin: '0 0 10px' }}>
+      <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, padding: '14px 16px' }}>
+        <p style={{ fontSize: 11, fontWeight: 700, color: '#4a6580', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>{label}</p>
+        <p style={{ fontSize: 22, fontWeight: 800, color: '#e2e8f0', margin: '0 0 10px' }}>
           {format === 'currency' ? formatCurrency(vals[vals.length - 1] ?? 0) : format === 'percent' ? `${vals[vals.length - 1] ?? 0}%` : (vals[vals.length - 1] ?? 0)}
         </p>
         {loading ? (
@@ -439,7 +544,7 @@ function TrendLens() {
               <Tooltip
                 formatter={(v: number | undefined) => [fmtTick(v ?? 0), label] as [string, string]}
                 labelFormatter={(l: unknown) => String(l ?? "")}
-                contentStyle={{ fontSize: 11, borderRadius: 6 }}
+                contentStyle={{ fontSize: 11, borderRadius: 6, background: '#0d1a2a', border: '1px solid #1a2f45', color: '#e2e8f0' }}
               />
               <Bar dataKey={dataKey as string} fill={color} radius={[2, 2, 0, 0]} maxBarSize={16} />
             </BarChart>
@@ -462,29 +567,29 @@ function TrendLens() {
           { label: 'Cancel Rate', value: s ? `${s.cancelRate}%` : '—' },
           { label: 'Dispute Rate', value: s ? `${s.disputeRate}%` : '—' },
         ].map(item => (
-          <div key={item.label} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8, padding: '12px 14px' }}>
-            <p style={{ fontSize: 10, color: '#9ca3af', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 4px' }}>{item.label}</p>
-            <p style={{ fontSize: 18, fontWeight: 800, color: '#111827', margin: 0 }}>{loading ? '—' : item.value}</p>
+          <div key={item.label} style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 8, padding: '12px 14px' }}>
+            <p style={{ fontSize: 10, color: '#4a6580', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 4px' }}>{item.label}</p>
+            <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', margin: 0 }}>{loading ? '—' : item.value}</p>
           </div>
         ))}
       </div>
 
-      {error && <p style={{ color: '#b91c1c', fontSize: 13 }}>{error}</p>}
+      {error && <p style={{ color: '#f87171', fontSize: 13 }}>{error}</p>}
 
       {/* Sparklines grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
-        <Sparkline dataKey="bookings" label="Bookings / Day" />
-        <Sparkline dataKey="gmv" label="GMV / Day" color="#16a34a" format="currency" />
-        <Sparkline dataKey="take" label="GoH Take / Day" color="#16a34a" format="currency" />
-        <Sparkline dataKey="matchRate" label="Match Rate %" color="#3b82f6" format="percent" />
-        <Sparkline dataKey="completionRate" label="Completion Rate %" color="#8b5cf6" format="percent" />
+        <Sparkline dataKey="bookings" label="Bookings / Day" color="#60a5fa" />
+        <Sparkline dataKey="gmv" label="GMV / Day" color="#51C083" format="currency" />
+        <Sparkline dataKey="take" label="GoH Take / Day" color="#51C083" format="currency" />
+        <Sparkline dataKey="matchRate" label="Match Rate %" color="#60a5fa" format="percent" />
+        <Sparkline dataKey="completionRate" label="Completion Rate %" color="#a78bfa" format="percent" />
         <Sparkline dataKey="newSignups" label="New Signups / Day" color="#f59e0b" />
       </div>
 
       {/* Cancellation breakdown */}
-      <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '16px' }}>
-        <p style={{ fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>Cancellations / Day</p>
-        <p style={{ fontSize: 11, color: '#9ca3af', marginBottom: 10 }}>
+      <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, padding: '16px' }}>
+        <p style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>Cancellations / Day</p>
+        <p style={{ fontSize: 11, color: '#4a6580', marginBottom: 10 }}>
           Breakdown by initiator coming — requires initiator column. Showing total cancelled per day.
         </p>
         {!loading && data && (
@@ -492,7 +597,7 @@ function TrendLens() {
             <BarChart data={data.days} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
               <XAxis dataKey="date" hide />
               <YAxis hide />
-              <Tooltip contentStyle={{ fontSize: 11, borderRadius: 6 }} />
+              <Tooltip contentStyle={{ fontSize: 11, borderRadius: 6, background: '#0d1a2a', border: '1px solid #1a2f45', color: '#e2e8f0' }} />
               <Bar dataKey="cancelled" fill="#ef4444" radius={[2, 2, 0, 0]} maxBarSize={16} name="Cancelled" />
             </BarChart>
           </ResponsiveContainer>
@@ -504,7 +609,7 @@ function TrendLens() {
 
 // ─── Main PulseTab ────────────────────────────────────────────────────────────
 
-export function PulseTab() {
+export function PulseTab({ serviceFilter: _serviceFilter = 'all' }: { serviceFilter?: string }) {
   const [lens, setLens] = useState<Lens>('now');
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
 
@@ -515,7 +620,7 @@ export function PulseTab() {
       { key: 'trend', label: 'Trend' },
     ];
     return (
-      <div style={{ display: 'inline-flex', background: '#f3f4f6', borderRadius: 8, padding: 3, gap: 2, marginBottom: 20 }}>
+      <div style={{ display: 'inline-flex', background: '#0d1a2a', borderRadius: 8, padding: 3, gap: 2, marginBottom: 20 }}>
         {opts.map(o => (
           <button
             key={o.key}
@@ -527,9 +632,9 @@ export function PulseTab() {
               cursor: 'pointer',
               fontSize: 13,
               fontWeight: 600,
-              background: lens === o.key ? '#fff' : 'transparent',
-              color: lens === o.key ? '#111827' : '#6b7280',
-              boxShadow: lens === o.key ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+              background: lens === o.key ? '#111f30' : 'transparent',
+              color: lens === o.key ? '#e2e8f0' : '#4a6580',
+              boxShadow: lens === o.key ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
               transition: 'all 0.15s',
             }}
           >
@@ -542,6 +647,7 @@ export function PulseTab() {
 
   return (
     <div style={{ padding: '24px', maxWidth: 1100, margin: '0 auto' }}>
+      <MapSection />
       <LensToggle />
 
       {lens === 'now' && (

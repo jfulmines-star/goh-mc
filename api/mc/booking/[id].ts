@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { requireAuth } from '../_auth';
+import { requireMCAuth } from '../lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!requireAuth(req, res)) return;
+  if (!await requireMCAuth(req, res)) return;
 
   const { id } = req.query as { id: string };
   if (!id) return res.status(400).json({ error: 'Missing booking ID' });

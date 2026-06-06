@@ -1,27 +1,10 @@
+/**
+ * api/mc/summary.ts — Kit AI summary of current GoH state.
+ * Auth: X-MC-Token (V2). Cache: 5 min server-side via mc_summaries table.
+ */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createHmac } from 'crypto';
+import { requireMCAuth } from './lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
-
-const _SC = 'goh_mc_session';
-function _auth(req: import('@vercel/node').VercelRequest, res: import('@vercel/node').VercelResponse): boolean {
-  const sec = process.env.MC_SESSION_SECRET;
-  if (!sec) { res.status(500).json({ error: 'Not configured' }); return false; }
-  const ch = req.headers['cookie'] as string | undefined;
-  if (!ch) { res.status(401).json({ error: 'Unauthorized' }); return false; }
-  let tok = '';
-  ch.split(';').forEach((p: string) => { const i = p.indexOf('='); if (i < 0) return; if (p.slice(0,i).trim() === _SC) tok = decodeURIComponent(p.slice(i+1).trim()); });
-  if (!tok) { res.status(401).json({ error: 'Unauthorized' }); return false; }
-  const ld = tok.lastIndexOf('.');
-  if (ld < 0) { res.status(401).json({ error: 'Bad token' }); return false; }
-  let pl: string;
-  try { pl = Buffer.from(tok.slice(0,ld), 'base64').toString(); } catch { res.status(401).json({ error: 'Bad token' }); return false; }
-  
-  if (createHmac('sha256', sec).update(pl).digest('hex') !== tok.slice(ld+1)) { res.status(401).json({ error: 'Bad sig' }); return false; }
-  const parts = pl.split(':');
-  if (parts[0] !== 'authenticated' || isNaN(+parts[1]) || Date.now() > +parts[1]) { res.status(401).json({ error: 'Expired' }); return false; }
-  return true;
-}
-
 
 function getTodayNYRange(): { start: string; end: string; dateStr: string } {
   const now = new Date();
@@ -40,6 +23,7 @@ function formatCurrency(n: number): string {
   return `$${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function generateSummary(supabase: ReturnType<typeof createClient<any>>): Promise<string> {
   const today = getTodayNYRange();
 
@@ -62,12 +46,10 @@ async function generateSummary(supabase: ReturnType<typeof createClient<any>>): 
 
   const gmvToday = gmvData.reduce((s: number, b: { price?: number | null }) => s + (b.price ?? 0), 0);
   const takeToday = gmvToday * 0.15;
-
   const matchedWeek = weekBookings.filter((b: { provider_id?: string | null }) => b.provider_id).length;
   const matchRateWeek = weekBookings.length > 0 ? Math.round((matchedWeek / weekBookings.length) * 100) : 100;
 
-  let parts: string[] = [];
-
+  const parts: string[] = [];
   if (bookingsToday.length === 0) {
     parts.push('No bookings yet today.');
   } else {
@@ -89,12 +71,11 @@ async function generateSummary(supabase: ReturnType<typeof createClient<any>>): 
   }
 
   parts.push(`Match rate this week: ${matchRateWeek}%.`);
-
   return parts.join(' ');
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (!_auth(req, res)) return;
+  if (!await requireMCAuth(req, res)) return;
 
   const supabase = createClient(
     process.env.SUPABASE_URL!,
@@ -102,37 +83,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   );
 
   const today = getTodayNYRange();
+  const bustCache = req.headers['x-mc-bust'] === '1';
 
-  // Try to read from mc_summaries — create table if needed
-  try {
-    const { data: existing, error: readErr } = await supabase
-      .from('mc_summaries')
-      .select('*')
-      .gte('generated_at', today.start)
-      .order('generated_at', { ascending: false })
-      .limit(1)
-      .single();
+  if (!bustCache) {
+    try {
+      const { data: existing, error: readErr } = await supabase
+        .from('mc_summaries')
+        .select('*')
+        .gte('generated_at', today.start)
+        .order('generated_at', { ascending: false })
+        .limit(1)
+        .single();
 
-    if (!readErr && existing) {
-      return res.status(200).json({
-        summary: existing.summary_text,
-        generated_at: existing.generated_at,
-        cached: true,
-      });
+      if (!readErr && existing) {
+        return res.status(200).json({
+          summary: existing.summary_text,
+          generated_at: existing.generated_at,
+          cached: true,
+          cached_at: existing.generated_at,
+        });
+      }
+    } catch {
+      // Fall through to generate
     }
-  } catch {
-    // Table may not exist yet — fall through to generate
   }
 
-  // Generate fresh
   try {
     const summary = await generateSummary(supabase);
     const generated_at = new Date().toISOString();
-
-    // Try to persist — ignore error if table doesn't exist
     await supabase.from('mc_summaries').insert({ summary_text: summary, generated_at }).then(() => {});
-
-    return res.status(200).json({ summary, generated_at, cached: false });
+    return res.status(200).json({ summary, generated_at, cached: false, cached_at: generated_at });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error';
     return res.status(500).json({ error: msg });
