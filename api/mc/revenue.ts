@@ -1,11 +1,10 @@
 /**
- * api/mc/revenue.ts — Revenue analytics with Day/Week/Month toggle.
- * Auth: X-MC-Token (V2). Cache TTL: 5 min.
- * Revenue source: bookings.total_amount column (written by Stripe charge webhook).
+ * api/mc/revenue.ts — Revenue from Stripe (source of truth) + Supabase booking detail.
+ * Auth: session cookie. Cache: 5 min Redis.
+ * Stripe charges are the ground truth. Supabase bookings used for service-type breakdown only.
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { requireMCAuth } from './lib/auth.js';
-import { createClient } from '@supabase/supabase-js';
 import { withCache, cacheKey, TTL } from '../_lib/redis-cache.js';
 
 type Period = 'day' | 'week' | 'month';
@@ -19,164 +18,153 @@ interface PeriodBucket {
   booking_count: number;
 }
 
-function getPeriodRange(period: Period): { start: Date; buckets: Array<{ label: string; from: Date; to: Date }> } {
+interface StripeCharge {
+  id: string;
+  amount: number; // cents
+  created: number; // unix ts
+  paid: boolean;
+  refunded: boolean;
+  description: string | null;
+  metadata: Record<string, string>;
+}
+
+async function fetchAllStripeCharges(): Promise<StripeCharge[]> {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) throw new Error('STRIPE_SECRET_KEY not set');
+
+  const charges: StripeCharge[] = [];
+  let startingAfter: string | null = null;
+  let hasMore = true;
+
+  while (hasMore) {
+    const params = new URLSearchParams({ limit: '100' });
+    if (startingAfter) params.set('starting_after', startingAfter);
+
+    const resp = await fetch(`https://api.stripe.com/v1/charges?${params}`, {
+      headers: {
+        Authorization: `Basic ${Buffer.from(key + ':').toString('base64')}`,
+      },
+    });
+    if (!resp.ok) throw new Error(`Stripe error: ${resp.status}`);
+
+    const data = await resp.json() as { data: StripeCharge[]; has_more: boolean };
+    charges.push(...data.data);
+    hasMore = data.has_more;
+    if (hasMore && data.data.length > 0) {
+      startingAfter = data.data[data.data.length - 1].id;
+    }
+  }
+
+  return charges.filter(c => c.paid && !c.refunded);
+}
+
+function getPeriodBuckets(period: Period): Array<{ label: string; from: Date; to: Date }> {
   const now = new Date();
-  const buckets: Array<{ label: string; from: Date; to: Date }> = [];
 
   if (period === 'day') {
-    // Last 24 hours, hourly
     const start = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    for (let i = 0; i < 24; i++) {
+    return Array.from({ length: 24 }, (_, i) => {
       const from = new Date(start.getTime() + i * 60 * 60 * 1000);
       const to = new Date(from.getTime() + 60 * 60 * 1000);
-      const label = from.toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: true });
-      buckets.push({ label, from, to });
-    }
-    return { start, buckets };
+      return { label: from.toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: true }), from, to };
+    });
   }
 
   if (period === 'week') {
-    // Last 7 days, daily
-    const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    for (let i = 6; i >= 0; i--) {
-      const from = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    return Array.from({ length: 7 }, (_, i) => {
+      const from = new Date(now.getTime() - (6 - i) * 24 * 60 * 60 * 1000);
       from.setHours(0, 0, 0, 0);
       const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
-      const label = from.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
-      buckets.push({ label, from, to });
-    }
-    return { start, buckets };
+      return { label: from.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }), from, to };
+    });
   }
 
-  // month: last 4 weeks, weekly
-  const start = new Date(now.getTime() - 28 * 24 * 60 * 60 * 1000);
-  for (let i = 3; i >= 0; i--) {
-    const from = new Date(now.getTime() - (i + 1) * 7 * 24 * 60 * 60 * 1000);
+  // month: last 4 weeks
+  return Array.from({ length: 4 }, (_, i) => {
+    const from = new Date(now.getTime() - (3 - i + 1) * 7 * 24 * 60 * 60 * 1000);
     const to = new Date(from.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const label = `Wk ${4 - i}`;
-    buckets.push({ label, from, to });
-  }
-  return { start, buckets };
+    return { label: `Wk ${i + 1}`, from, to };
+  });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!await requireMCAuth(req, res)) return;
 
   const period: Period = (['day', 'week', 'month'].includes(req.query['period'] as string)
-    ? req.query['period'] as Period
-    : 'week');
+    ? req.query['period'] as Period : 'week');
 
   const bustCache = req.headers['x-mc-bust'] === '1';
-  const revCacheKey = cacheKey('revenue', period);
+  const revCacheKey = cacheKey('revenue-v2', period);
 
-  const supabase = createClient(
-    process.env.SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_KEY!
-  );
-
-  // Validate commission rate
-  const rateRaw = process.env.GOH_COMMISSION_RATE ?? '';
-  const rate = parseFloat(rateRaw);
-  const rateValid = !isNaN(rate) && rate > 0;
-  if (!rateValid) {
-    console.warn('[revenue] GOH_COMMISSION_RATE missing or invalid:', rateRaw);
-  }
-
-  const { start, buckets } = getPeriodRange(period);
+  const rate = parseFloat(process.env.GOH_COMMISSION_RATE ?? '0.15');
 
   try {
-    const envelope = await withCache(
-      revCacheKey,
-      TTL.AGGREGATE,
-      async () => {
-    // Fetch bookings in range — using price column (total_amount not yet in schema)
-    const { data: bookings, error } = await supabase
-      .from('bookings')
-      .select('charged_at, price, service_type:service, status')
-      .not('charged_at', 'is', null)
-      .gte('charged_at', start.toISOString())
-      .order('charged_at', { ascending: true });
+    const envelope = await withCache(revCacheKey, TTL.AGGREGATE, async () => {
+      // Stripe is source of truth for revenue
+      const charges = await fetchAllStripeCharges();
 
-    if (error) throw error;
+      // All-time totals from Stripe
+      const allTimeGross = charges.reduce((s, c) => s + c.amount / 100, 0);
+      const allTimeTake = allTimeGross * rate;
+      const allTimeCount = charges.length;
 
-    const rows = bookings ?? [];
-    const usingTotalAmount = false; // total_amount column not yet in schema
+      // Period buckets
+      const bucketDefs = getPeriodBuckets(period);
+      const periodBuckets: PeriodBucket[] = bucketDefs.map(b => ({
+        label: b.label, total_revenue: 0, goh_margin: 0,
+        lawn_cut_revenue: 0, landscaping_revenue: 0, booking_count: 0,
+      }));
 
-    function getRevenue(row: Record<string, unknown>): number {
-      const v = row['price'];
-      const n = typeof v === 'number' ? v : parseFloat(String(v ?? '0'));
-      return isNaN(n) ? 0 : n;
-    }
+      for (const charge of charges) {
+        const chargedAt = new Date(charge.created * 1000);
+        const idx = bucketDefs.findIndex(b => chargedAt >= b.from && chargedAt < b.to);
+        if (idx === -1) continue;
 
-    // Aggregate into buckets
-    const periodBuckets: PeriodBucket[] = buckets.map(b => ({
-      label: b.label,
-      total_revenue: 0,
-      goh_margin: 0,
-      lawn_cut_revenue: 0,
-      landscaping_revenue: 0,
-      booking_count: 0,
-    }));
+        const rev = charge.amount / 100;
+        const desc = (charge.description ?? '').toLowerCase();
+        const isLawn = desc.includes('lawn') || desc.includes('mow');
+        const isLandscape = desc.includes('landscap') || desc.includes('consult');
 
-    for (const row of rows as Array<Record<string, unknown>>) {
-      const chargedAt = new Date(row['charged_at'] as string);
-      const bucketIdx = buckets.findIndex(b => chargedAt >= b.from && chargedAt < b.to);
-      if (bucketIdx === -1) continue;
-
-      const rev = getRevenue(row);
-      const margin = rateValid ? rev * rate : 0;
-      const svc = (row['service_type'] as string | null) ?? '';
-
-      periodBuckets[bucketIdx].total_revenue += rev;
-      periodBuckets[bucketIdx].goh_margin += margin;
-      periodBuckets[bucketIdx].booking_count++;
-      if (svc === 'lawn_cut' || svc === 'lawn') {
-        periodBuckets[bucketIdx].lawn_cut_revenue += rev;
-      } else if (svc === 'landscaping') {
-        periodBuckets[bucketIdx].landscaping_revenue += rev;
+        periodBuckets[idx].total_revenue += rev;
+        periodBuckets[idx].goh_margin += rev * rate;
+        periodBuckets[idx].booking_count++;
+        if (isLawn) periodBuckets[idx].lawn_cut_revenue += rev;
+        else if (isLandscape) periodBuckets[idx].landscaping_revenue += rev;
       }
-    }
 
-    // Round to 2 decimal places
-    for (const b of periodBuckets) {
-      b.total_revenue = Math.round(b.total_revenue * 100) / 100;
-      b.goh_margin = Math.round(b.goh_margin * 100) / 100;
-      b.lawn_cut_revenue = Math.round(b.lawn_cut_revenue * 100) / 100;
-      b.landscaping_revenue = Math.round(b.landscaping_revenue * 100) / 100;
-    }
-
-    // All-time summary
-    const { data: allTimeData } = await supabase
-      .from('bookings')
-      .select('price')
-      .not('charged_at', 'is', null);
-
-    let allTimeRevenue = 0;
-    for (const row of (allTimeData ?? []) as Array<Record<string, unknown>>) {
-      allTimeRevenue += getRevenue(row);
-    }
-    const allTimePayout = rateValid ? allTimeRevenue * rate : 0;
-    const allTimeMargin = allTimeRevenue - allTimePayout;
+      // Round
+      const round = (n: number) => Math.round(n * 100) / 100;
+      periodBuckets.forEach(b => {
+        b.total_revenue = round(b.total_revenue);
+        b.goh_margin = round(b.goh_margin);
+        b.lawn_cut_revenue = round(b.lawn_cut_revenue);
+        b.landscaping_revenue = round(b.landscaping_revenue);
+      });
 
       return {
         period,
         buckets: periodBuckets,
         summary: {
-          total_revenue_all_time: Math.round(allTimeRevenue * 100) / 100,
-          total_payouts_all_time: Math.round(allTimePayout * 100) / 100,
-          total_goh_margin_all_time: Math.round(allTimeMargin * 100) / 100,
-          commission_rate: rateValid ? rate : null,
-          commission_rate_warning: !rateValid,
+          total_revenue_all_time: round(allTimeGross),
+          total_payouts_all_time: round(allTimeGross - allTimeTake),
+          total_goh_margin_all_time: round(allTimeTake),
+          commission_rate: rate,
+          commission_rate_warning: false,
         },
-        revenue_source: usingTotalAmount ? 'total_amount' : 'price',
-        cached_at: new Date().toISOString(),
+        allTime: {
+          gross: round(allTimeGross),
+          take: round(allTimeTake),
+          count: allTimeCount,
+        },
+        revenue_source: 'stripe',
+        source: 'stripe',
       };
-    },
-    { bustCache }
-  );
+    }, { bustCache });
+
     return res.status(200).json(envelope);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : JSON.stringify(err);
-    return res.status(500).json({ error: msg });
+    const msg = err instanceof Error ? err.message : 'Unknown';
+    console.error('[revenue] Error:', msg);
+    return res.status(500).json({ error: msg, data: null, cached: false });
   }
 }

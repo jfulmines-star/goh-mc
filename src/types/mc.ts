@@ -9,6 +9,8 @@ export interface CommandStripData {
   takeToday: number;
   activeJobs: number;
   unmatched: number;
+  gmvAllTime?: number;
+  gohTakeAllTime?: number;
 }
 
 export interface Booking {

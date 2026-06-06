@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertTriangle } from 'lucide-react';
-import { getSummary, refreshSummary, getActiveJobs, getCompletedToday, getEventStream, getTrend, getMapPins } from '../lib/api';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { request } from '../lib/api';
+import { getSummary, refreshSummary, getActiveJobs, getCompletedToday, getEventStream, getTrend } from '../lib/api';
 import type { Booking } from '../types/mc';
 import { StatusPill } from '../components/StatusPill';
 import { BookingDrawer } from '../components/BookingDrawer';
@@ -13,60 +15,55 @@ import {
 
 type Lens = 'now' | 'today' | 'trend';
 
-// Demo pins — Ransom Oaks area (East Amherst / Williamsville, NY)
-const DEMO_PINS = [
-  { lat: 42.9701, lng: -78.6987, name: 'Demo Resident A', role: 'resident' as const, demo: true },
-  { lat: 42.9655, lng: -78.7102, name: 'Demo Provider 1', role: 'provider' as const, demo: true },
-  { lat: 42.9730, lng: -78.6850, name: 'Demo Resident B', role: 'resident' as const, demo: true },
-  { lat: 42.9610, lng: -78.7200, name: 'Demo Provider 2', role: 'provider' as const, demo: true },
-  { lat: 42.9680, lng: -78.6940, name: 'Demo Resident C', role: 'resident' as const, demo: true },
-];
+// No demo pins - real data only
 
 // ─── Map Section ──────────────────────────────────────────────────────────────
 
+type MapPinsResponse = {
+  residents: Array<{ id: string; name: string | null; first_name?: string | null; lat: number; lng: number; created_at: string }>;
+  providers: Array<{ id: string; name: string | null; first_name?: string | null; lat: number; lng: number; created_at: string; status?: string }>;
+  activeJobs?: Array<{ id: string; lat: number; lng: number; address: string; status: string }>;
+  capped?: { residents: boolean; providers: boolean };
+  cached_at?: string;
+};
+
 function MapSection() {
-  const [pinsData, setPinsData] = useState<{
-    residents: Array<{ id: string; first_name: string | null; lat: number; lng: number; created_at: string }>;
-    providers: Array<{ id: string; first_name: string | null; lat: number; lng: number; created_at: string; status?: string }>;
-    capped?: { residents: boolean; providers: boolean };
-    cached_at?: string;
-  } | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const { data: envelope, dataUpdatedAt, refetch } = useQuery({
+    queryKey: ['pulse-map-pins'],
+    queryFn: () => request<MapPinsResponse>('/map-pins'),
+    refetchInterval: 60 * 1000,
+    staleTime: 45 * 1000,
+    placeholderData: keepPreviousData,
+    retry: 1,
+  });
 
-  function loadPins(bust = false) {
-    getMapPins(bust)
-      .then(d => {
-        setPinsData(d);
-        setLastUpdated(d.cached_at ?? new Date().toISOString());
-      })
-      .catch(() => setPinsData({ residents: [], providers: [] }));
-  }
+  const pinsData = (envelope as { data?: MapPinsResponse })?.data ?? envelope as MapPinsResponse | undefined;
 
-  useEffect(() => { loadPins(); }, []);
+  const realPins = pinsData ? [
+    ...( pinsData.residents ?? []).map(r => ({
+      lat: r.lat, lng: r.lng,
+      name: r.name ?? r.first_name ?? 'Resident',
+      role: 'resident' as const,
+      ts: new Date(r.created_at).getTime(),
+    })),
+    ...(pinsData.providers ?? []).map(p => ({
+      lat: p.lat, lng: p.lng,
+      name: p.name ?? p.first_name ?? 'Provider',
+      role: 'provider' as const,
+      ts: new Date(p.created_at).getTime(),
+    })),
+    ...(pinsData.activeJobs ?? []).filter(j => j.lat && j.lng).map(j => ({
+      lat: j.lat, lng: j.lng,
+      name: `Active job - ${j.address}`,
+      role: 'provider' as const, // active jobs use brand green override in GoHMap
+    })),
+  ] : [];
 
-  const realPins = pinsData
-    ? [
-        ...pinsData.residents.map(r => ({
-          lat: r.lat,
-          lng: r.lng,
-          name: r.first_name ?? 'Resident',
-          role: 'resident' as const,
-          ts: new Date(r.created_at).getTime(),
-        })),
-        ...pinsData.providers.map(p => ({
-          lat: p.lat,
-          lng: p.lng,
-          name: p.first_name ?? 'Provider',
-          role: 'provider' as const,
-          ts: new Date(p.created_at).getTime(),
-        })),
-      ]
-    : [];
-
-  const resCount = pinsData?.residents.length ?? 0;
-  const provCount = pinsData?.providers.length ?? 0;
+  const resCount = pinsData?.residents?.length ?? 0;
+  const provCount = pinsData?.providers?.length ?? 0;
   const resCapped = pinsData?.capped?.residents;
   const provCapped = pinsData?.capped?.providers;
+  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toISOString() : null;
 
   return (
     <div style={{
@@ -76,6 +73,8 @@ function MapSection() {
       overflow: 'hidden',
       marginBottom: 24,
       height: 380,
+      flexShrink: 0,
+      minHeight: 380,
     }}>
       <div style={{ padding: '12px 16px', borderBottom: '1px solid #1a2f45', display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
@@ -84,7 +83,7 @@ function MapSection() {
         <span style={{ fontSize: 11, color: '#4a6580' }}>
           {pinsData
             ? `${resCount}${resCapped ? '+' : ''} residents · ${provCount}${provCapped ? '+' : ''} providers`
-            : 'Loading…'}
+            : 'Loading...'}
           {(resCapped || provCapped) && (
             <span style={{ marginLeft: 4, color: '#f59e0b' }}>
               {resCapped && `Showing 500 most recent residents. `}
@@ -98,19 +97,19 @@ function MapSection() {
           </span>
         )}
         <button
-          onClick={() => loadPins(true)}
+          onClick={() => refetch()}
           style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#4a6580', padding: 4 }}
           title="Refresh map"
         >
           <RefreshCw size={11} />
         </button>
       </div>
-      <div style={{ height: 'calc(380px - 41px)' }}>
+      <div style={{ height: 'calc(380px - 41px)', minHeight: 'calc(380px - 41px)' }}>
         <GoHMap
           pins={realPins}
-          demoPins={DEMO_PINS}
-          showDemo={true}
+          height="100%"
           mapStyle="dark"
+          scrollWheelZoom={false}
         />
       </div>
     </div>
@@ -181,7 +180,7 @@ function SummaryBlock() {
       </div>
       {loading && <SkeletonCard height={40} />}
       {!loading && error && (
-        <p style={{ color: '#f87171', fontSize: 13 }}>{error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button></p>
+        <p style={{ color: '#f87171', fontSize: 13 }}>{error} - <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button></p>
       )}
       {!loading && summary && (
         <>
@@ -247,7 +246,7 @@ function ActiveJobsFeed({ onRowClick }: { onRowClick: (id: string) => void }) {
 
       {!loading && error && (
         <div style={{ background: '#2a1010', border: '1px solid #7f1d1d', borderRadius: 8, padding: '12px 16px', fontSize: 13, color: '#f87171' }}>
-          {error} — <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button>
+          {error} - <button onClick={() => void load()} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', textDecoration: 'underline' }}>retry</button>
         </div>
       )}
 
@@ -270,7 +269,7 @@ function ActiveJobsFeed({ onRowClick }: { onRowClick: (id: string) => void }) {
             <tbody>
               {jobs.map(j => {
                 const provider = (j.provider_profiles as { gamertag?: string } | null)?.gamertag ?? 'Unmatched';
-                const street = j.address?.split(',')[0] ?? '—';
+                const street = j.address?.split(',')[0] ?? '-';
                 return (
                   <tr
                     key={j.id}
@@ -341,8 +340,8 @@ function CompletedToday({ onRowClick }: { onRowClick: (id: string) => void }) {
             </thead>
             <tbody>
               {completed.map(b => {
-                const provider = (b.provider_profiles as { gamertag?: string } | null)?.gamertag ?? '—';
-                const street = b.address?.split(',')[0] ?? '—';
+                const provider = (b.provider_profiles as { gamertag?: string } | null)?.gamertag ?? '-';
+                const street = b.address?.split(',')[0] ?? '-';
                 return (
                   <tr
                     key={b.id}
@@ -368,7 +367,7 @@ function CompletedToday({ onRowClick }: { onRowClick: (id: string) => void }) {
                             onClick={e => { e.stopPropagation(); window.open(b.after_photo_url!, '_blank'); }}
                           />
                         )}
-                        {!b.before_photo_url && !b.after_photo_url && <span style={{ fontSize: 11, color: '#4a6580' }}>—</span>}
+                        {!b.before_photo_url && !b.after_photo_url && <span style={{ fontSize: 11, color: '#4a6580' }}>-</span>}
                       </div>
                     </td>
                     <td style={{ padding: '10px 12px', fontSize: 13 }}>
@@ -464,7 +463,7 @@ function TodayLens({ onBookingClick }: { onBookingClick: (id: string) => void })
             <div key={r.id} style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{r.first_name ?? 'Unknown'}</p>
               <p style={{ margin: '2px 0 0', fontSize: 11, color: '#4a6580' }}>
-                ZIP {r.zip ?? '—'} · {r.stripe_customer_id ? '💳 CC on file' : 'No CC'} · {formatTime(r.created_at)}
+                ZIP {r.zip ?? '-'} · {r.stripe_customer_id ? '💳 CC on file' : 'No CC'} · {formatTime(r.created_at)}
               </p>
             </div>
           ))}
@@ -482,7 +481,7 @@ function TodayLens({ onBookingClick }: { onBookingClick: (id: string) => void })
             <div key={p.id} style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 6, padding: '8px 12px', marginBottom: 6 }}>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{p.gamertag ?? 'Unknown'}</p>
               <p style={{ margin: '2px 0 0', fontSize: 11, color: '#4a6580' }}>
-                ZIP {p.zip ?? '—'} · {p.stripe_onboarded ? '✅ Stripe' : '⏳ Stripe pending'} · {formatTime(p.created_at)}
+                ZIP {p.zip ?? '-'} · {p.stripe_onboarded ? '✅ Stripe' : '⏳ Stripe pending'} · {formatTime(p.created_at)}
               </p>
             </div>
           ))}
@@ -561,15 +560,15 @@ function TrendLens() {
       {/* Summary row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, marginBottom: 24 }}>
         {[
-          { label: 'MTD GMV', value: s ? formatCurrency(s.mtdGmv) : '—' },
-          { label: 'MTD Take', value: s ? formatCurrency(s.mtdTake) : '—' },
+          { label: 'MTD GMV', value: s ? formatCurrency(s.mtdGmv) : '-' },
+          { label: 'MTD Take', value: s ? formatCurrency(s.mtdTake) : '-' },
           { label: 'Avg Time to Match', value: s?.avgTimeToMatch != null ? `${s.avgTimeToMatch}m` : 'N/A' },
-          { label: 'Cancel Rate', value: s ? `${s.cancelRate}%` : '—' },
-          { label: 'Dispute Rate', value: s ? `${s.disputeRate}%` : '—' },
+          { label: 'Cancel Rate', value: s ? `${s.cancelRate}%` : '-' },
+          { label: 'Dispute Rate', value: s ? `${s.disputeRate}%` : '-' },
         ].map(item => (
           <div key={item.label} style={{ background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 8, padding: '12px 14px' }}>
             <p style={{ fontSize: 10, color: '#4a6580', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 4px' }}>{item.label}</p>
-            <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', margin: 0 }}>{loading ? '—' : item.value}</p>
+            <p style={{ fontSize: 18, fontWeight: 800, color: '#e2e8f0', margin: 0 }}>{loading ? '-' : item.value}</p>
           </div>
         ))}
       </div>
@@ -590,7 +589,7 @@ function TrendLens() {
       <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, padding: '16px' }}>
         <p style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>Cancellations / Day</p>
         <p style={{ fontSize: 11, color: '#4a6580', marginBottom: 10 }}>
-          Breakdown by initiator coming — requires initiator column. Showing total cancelled per day.
+          Breakdown by initiator coming - requires initiator column. Showing total cancelled per day.
         </p>
         {!loading && data && (
           <ResponsiveContainer width="100%" height={80}>

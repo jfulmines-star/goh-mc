@@ -8,14 +8,14 @@
  * ACTIVE JOBS = #51C083 (brand green) — CircleMarker, radius 8, pulse animation
  */
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { request } from '../lib/api';
 import { GoHMap } from '../components/GoHMap';
 
 interface MapPinsData {
   data?: {
-    residents: Array<{ id: string; first_name: string | null; lat: number; lng: number; created_at: string }>;
-    providers: Array<{ id: string; first_name: string | null; lat: number; lng: number; created_at: string; status?: string }>;
+    residents: Array<{ id: string; name?: string | null; first_name?: string | null; displayName?: string | null; lat: number; lng: number; address?: string | null; created_at: string }>;
+    providers: Array<{ id: string; name?: string | null; first_name?: string | null; displayName?: string | null; lat: number; lng: number; address?: string | null; created_at: string; status?: string }>;
     activeJobs: Array<{ id: string; provider_id: string; address: string; city: string; state: string; zip: string; service_type: string; status: string; lat?: number; lng?: number }>;
     capped: { residents: boolean; providers: boolean };
     cached_at: string;
@@ -30,7 +30,8 @@ export function MapTab() {
   const { data: envelope, isLoading } = useQuery({
     queryKey: ['map-pins'],
     queryFn: () => request<MapPinsData>('/map-pins'),
-    refetchInterval: 60 * 1000, // TTL.LIVE = 60s
+    refetchInterval: 60 * 1000,
+    placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: 2,
   });
@@ -48,12 +49,16 @@ export function MapTab() {
   const allPins = [
     ...residents.map(r => ({
       lat: r.lat, lng: r.lng,
-      name: r.first_name ?? 'Resident',
+      name: r.name ?? r.first_name ?? 'Resident',
+      displayName: r.displayName ?? undefined,
+      address: r.address ?? undefined,
       role: 'resident' as const,
     })),
     ...providers.map(p => ({
       lat: p.lat, lng: p.lng,
-      name: p.first_name ?? 'Provider',
+      name: p.name ?? p.first_name ?? 'Provider',
+      displayName: p.displayName ?? undefined,
+      address: p.address ?? undefined,
       role: 'provider' as const,
     })),
     // Active jobs shown as provider pins with brand green color override
@@ -68,13 +73,17 @@ export function MapTab() {
   const stale = (envelope as { cached?: boolean; cacheAgeSeconds?: number | null })?.cached && 
     ((envelope as { cacheAgeSeconds?: number | null })?.cacheAgeSeconds ?? 0) > 120;
 
+  // MapTab fills the full flex parent (<main> in App.tsx which is flex:1 with minHeight:0).
+  // Using height:100% fills available space without triggering overflow on <main>.
+  // Stats bar is 36px, map takes the remainder.
+
   return (
-    <div style={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
+    <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       {/* Stats bar */}
       <div style={{
         background: '#0d1a2a', borderBottom: '1px solid #1a2f45',
         padding: '8px 16px', display: 'flex', gap: 24, alignItems: 'center',
-        height: 36, fontSize: 11,
+        height: 36, fontSize: 11, flexShrink: 0,
       }}>
         {/* RESIDENTS = #10b981 */}
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#94a3b8' }}>
@@ -107,17 +116,18 @@ export function MapTab() {
         </label>
       </div>
 
-      {/* Map */}
+      {/* Map — flex:1 fills remaining height after the 36px stats bar */}
       {isLoading ? (
-        <div style={{ height: 'calc(100% - 36px)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a1220', color: '#4a6580', fontSize: 13 }}>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a1220', color: '#4a6580', fontSize: 13 }}>
           Loading map...
         </div>
       ) : (
-        <div style={{ height: 'calc(100% - 36px)' }}>
+        <div style={{ flex: 1, minHeight: 0 }}>
           <GoHMap
             pins={allPins}
             height="100%"
-            serviceAreas={showServiceAreas ? [] : []} // populated when polygon data exists
+            scrollWheelZoom={true}
+            serviceAreas={showServiceAreas ? [] : []}
           />
         </div>
       )}

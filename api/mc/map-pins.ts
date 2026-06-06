@@ -6,7 +6,32 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { requireMCAuth } from './lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
-import { withCache, cacheKey, TTL } from '../_lib/redis-cache.js';
+import { withCache, cacheKey, TTL, redisGet, redisSet } from '../_lib/redis-cache.js';
+import { createHash } from 'crypto';
+
+// Geocode an address string via Google Maps Geocoding API (server-only key, Redis cached 30d)
+async function geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
+  const key = process.env.GOOGLE_GEOCODING_API_KEY;
+  if (!key) return null;
+  const geocacheKey = 'mc:geocode:' + createHash('sha256').update(address.trim().toLowerCase()).digest('hex').slice(0, 32);
+  // Redis cache hit
+  try {
+    const cached = await redisGet<{ lat: number; lng: number }>(geocacheKey);
+    if (cached) return cached.data;
+  } catch {}
+  // Call Google Geocoding API
+  try {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${key}`;
+    const resp = await fetch(url);
+    const data = await resp.json() as { status: string; results: Array<{ geometry: { location: { lat: number; lng: number } } }> };
+    if (data.status === 'OK' && data.results[0]) {
+      const coords = data.results[0].geometry.location;
+      await redisSet(geocacheKey, coords, 60 * 60 * 24 * 30); // 30 days
+      return coords;
+    }
+  } catch {}
+  return null;
+}
 
 const LIMIT_PER_ROLE = 500;
 const MAP_CACHE_KEY = cacheKey('map-pins', 'v1');
@@ -27,32 +52,80 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       TTL.LIVE,
       async () => {
         const [residentsRes, providersRes, activeJobsRes] = await Promise.all([
+          // Fetch ALL residents (lat/lng nullable — we geocode missing ones below)
+          // address is a single full-address string (e.g. "49 Honeysuckle Way, East Amherst, NY 14051, USA")
           supabase
             .from('resident_profiles')
-            .select('id, first_name, lat, lng, created_at')
-            .not('lat', 'is', null)
-            .not('lng', 'is', null)
+            .select('id, name, lat, lng, address, created_at')
+            .not('email', 'ilike', '%gameofhomes.app')
+            .not('email', 'ilike', '%test%')
+            .not('email', 'ilike', '%uat%')
+            .not('email', 'ilike', '%reviewer%')
+            .not('address', 'is', null)
             .order('created_at', { ascending: false })
             .limit(LIMIT_PER_ROLE),
           supabase
             .from('provider_profiles')
-            .select('id, first_name, lat, lng, created_at, status')
-            .not('lat', 'is', null)
-            .not('lng', 'is', null)
+            .select('id, name, lat, lng, address, created_at, status')
+            .not('address', 'is', null)
             .order('created_at', { ascending: false })
             .limit(LIMIT_PER_ROLE),
-          // Active jobs — geocoded pins (bookings have address but no lat/lng — geocoding done client-side fallback)
+          // Active jobs — geocode from address
           supabase
             .from('bookings')
-            .select('id, provider_id, address, city, state, zip, service_type:service, status, lat, lng')
+            .select('id, provider_id, address, service_type:service, status')
             .in('status', ['in_progress', 'accepted', 'requested'])
-            .not('provider_id', 'is', null)
             .limit(50),
         ]);
 
-        const residents = residentsRes.data ?? [];
-        const providers = providersRes.data ?? [];
-        const activeJobs = activeJobsRes.data ?? [];
+        // Geocode residents/providers/jobs that are missing lat/lng
+        const rawResidents = residentsRes.data ?? [];
+        const rawProviders = providersRes.data ?? [];
+        const rawJobs = activeJobsRes.data ?? [];
+
+        const geocodeIfNeeded = async (item: { lat?: number|null; lng?: number|null; address?: string|null }) => {
+          if (item.lat && item.lng) return { lat: item.lat, lng: item.lng };
+          const addr = item.address?.trim();
+          if (!addr) return null;
+          return geocodeAddress(addr);
+        };
+
+        // Format name as "First L." for display
+        function formatDisplayName(fullName: string | null): string {
+          if (!fullName) return 'Resident';
+          const parts = fullName.trim().split(/\s+/);
+          const first = parts[0] ?? '';
+          const lastInitial = parts.length > 1 ? ` ${parts[parts.length - 1][0].toUpperCase()}.` : '';
+          return `${first}${lastInitial}`;
+        }
+
+        const [residents, providers, activeJobs] = await Promise.all([
+          Promise.all(rawResidents.map(async r => {
+            const coords = await geocodeIfNeeded(r);
+            if (!coords) return null;
+            return {
+              ...r,
+              lat: coords.lat,
+              lng: coords.lng,
+              displayName: formatDisplayName(r.name as string | null),
+              // address already on r — passed through as-is
+            };
+          })).then(r => r.filter(Boolean)),
+          Promise.all(rawProviders.map(async p => {
+            const coords = await geocodeIfNeeded(p);
+            if (!coords) return null;
+            return {
+              ...p,
+              lat: coords.lat,
+              lng: coords.lng,
+              displayName: formatDisplayName(p.name as string | null),
+            };
+          })).then(p => p.filter(Boolean)),
+          Promise.all(rawJobs.map(async j => {
+            const coords = await geocodeIfNeeded(j);
+            return coords ? { ...j, lat: coords.lat, lng: coords.lng } : null;
+          })).then(j => j.filter(Boolean)),
+        ]);
 
         return {
           residents,

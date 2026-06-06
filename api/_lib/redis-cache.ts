@@ -66,18 +66,20 @@ export async function redisSet<T>(key: string, data: T, ttlSeconds: number): Pro
   if (!creds) return;
 
   const entry: StoredEntry<T> = { data, storedAt: Date.now() };
+  const serialized = JSON.stringify(entry);
 
   try {
-    await fetch(`${creds.url}/set/${encodeURIComponent(key)}`, {
+    // Use pipeline SET with EX — the only reliable way to set value+TTL via Upstash REST.
+    // Direct POST /set/{key} with JSON body stores the body object as the value (wrong).
+    await fetch(`${creds.url}/pipeline`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${creds.token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        value: JSON.stringify(entry),
-        ex: ttlSeconds,
-      }),
+      body: JSON.stringify([
+        ['SET', key, serialized, 'EX', String(ttlSeconds)],
+      ]),
     });
   } catch {
     // fail-open: never crash on cache write

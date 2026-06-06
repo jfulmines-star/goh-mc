@@ -47,7 +47,8 @@ export function RevenueTab() {
     name: b.label,
   }));
 
-  const commissionWarning = data?.summary.commission_rate_warning;
+  const summary = data?.summary ?? { total_revenue_all_time: 0, total_payouts_all_time: 0, total_goh_margin_all_time: 0, commission_rate: null, commission_rate_warning: false };
+  const commissionWarning = summary.commission_rate_warning;
 
   return (
     <div style={{ padding: '24px', maxWidth: 1100, margin: '0 auto' }}>
@@ -100,9 +101,9 @@ export function RevenueTab() {
       {/* All-time summary cards */}
       {data && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 24 }}>
-          <SummaryCard label="Total Revenue All Time" value={formatCurrency(data.summary.total_revenue_all_time)} />
-          <SummaryCard label="Total Payouts All Time" value={formatCurrency(data.summary.total_payouts_all_time)} />
-          <SummaryCard label="Total GoH Margin" value={formatCurrency(data.summary.total_goh_margin_all_time)} />
+          <SummaryCard label="Total Revenue All Time" value={formatCurrency(summary.total_revenue_all_time)} />
+          <SummaryCard label="Total Payouts All Time" value={formatCurrency(summary.total_payouts_all_time)} />
+          <SummaryCard label="Total GoH Margin" value={formatCurrency(summary.total_goh_margin_all_time)} />
         </div>
       )}
 
@@ -166,7 +167,7 @@ export function RevenueTab() {
 
           <p style={{ marginTop: 8, fontSize: 11, color: '#4a6580' }}>
             Revenue source: <code style={{ background: '#0d1a2a', padding: '1px 4px', borderRadius: 3 }}>{data.revenue_source}</code>
-            {data.summary.commission_rate != null && ` · Commission rate: ${(data.summary.commission_rate * 100).toFixed(0)}%`}
+            {summary.commission_rate != null && ` · Commission rate: ${(summary.commission_rate * 100).toFixed(0)}%`}
           </p>
         </>
       )}

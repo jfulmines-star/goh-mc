@@ -5,6 +5,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { requireMCAuth } from './lib/auth.js';
 import { createClient } from '@supabase/supabase-js';
+import { getSucceededPIs, gmvByDay, gmvForRange } from '../_lib/stripe-cache.js';
 
 type DayData = {
   date: string;
@@ -70,14 +71,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (b.status === 'completed') completed.set(key, (completed.get(key) ?? 0) + 1);
       if (b.status === 'cancelled' || b.cancelled_at) entry.cancelled++;
       if (b.status === 'disputed') entry.disputed++;
-      if (b.charged_at) {
-        const chargeKey = getDateKey(b.charged_at);
-        const chargeEntry = dayMap.get(chargeKey);
-        if (chargeEntry) {
-          chargeEntry.gmv += b.price ?? 0;
-          chargeEntry.take += (b.price ?? 0) * 0.15;
-        }
-      }
+      // GMV populated from Stripe below — not from bookings.price
     }
 
     for (const [key, entry] of dayMap.entries()) {
@@ -101,7 +95,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const nyStr = now.toLocaleString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' });
     const [mtdM, , mtdY] = nyStr.split('/');
     const mtdPrefix = `${mtdY}-${mtdM}`;
-    const mtdDays = days.filter(d => d.date.startsWith(mtdPrefix));
+    // Overlay Stripe GMV onto day buckets
+    const rate = parseFloat(process.env.GOH_COMMISSION_RATE ?? '0.15');
+    const stripePIs = await getSucceededPIs();
+    const stripeByDay = gmvByDay(stripePIs, 30, rate);
+    for (const sd of stripeByDay) {
+      const entry = dayMap.get(sd.date);
+      if (entry) { entry.gmv = sd.gmv; entry.take = sd.take; }
+    }
+    // Re-build days after Stripe overlay
+    const daysWithStripe = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+
+    const mtdDays = daysWithStripe.filter(d => d.date.startsWith(mtdPrefix));
     const mtdGmv = mtdDays.reduce((s, d) => s + d.gmv, 0);
     const mtdTake = mtdDays.reduce((s, d) => s + d.take, 0);
     const mtdBookings = mtdDays.reduce((s, d) => s + d.bookings, 0);
@@ -109,7 +114,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const mtdDisputed = mtdDays.reduce((s, d) => s + d.disputed, 0);
 
     return res.status(200).json({
-      days,
+      days: daysWithStripe,
       summary: {
         mtdGmv,
         mtdTake,

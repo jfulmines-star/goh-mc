@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, CircleMarker, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
@@ -9,8 +9,9 @@ interface Pin {
   lat: number
   lng: number
   name: string
+  displayName?: string   // "First L." format
   address?: string
-  role: 'resident' | 'provider'
+  role: 'resident' | 'provider' | 'active_job'
   ts?: number
   demo?: boolean
   color?: string
@@ -55,6 +56,7 @@ export function GoHMap({
   onReady,
   height = '400px',
   serviceAreas = [],
+  scrollWheelZoom = true,
 }: {
   pins: Pin[]
   demoPins?: Pin[]
@@ -64,6 +66,8 @@ export function GoHMap({
   height?: string
   /** Service area polygons. Empty array = no polygons rendered. */
   serviceAreas?: ServiceArea[]
+  /** Disable scroll-to-zoom when map is embedded in a scrollable page */
+  scrollWheelZoom?: boolean
 }) {
   useEffect(() => {
     // Signal to parent that map has mounted and is ready
@@ -88,6 +92,7 @@ export function GoHMap({
   return (
     <div className="relative w-full h-full">
       <MapContainer center={center} zoom={12}
+        scrollWheelZoom={scrollWheelZoom}
         style={{ height: '100%', width: '100%', borderRadius: '0.75rem' }}
         className="z-0">
         <MapInvalidator dep={mapStyle} />
@@ -109,26 +114,51 @@ export function GoHMap({
           </CircleMarker>
         )})}
 
-        {/* Real pins — residents (emerald) + providers (orange) — always shown */}
+        {/* Real pins — residents (emerald), providers (orange), active jobs (pulse) */}
         {pins.map((pin, i) => {
           const isProvider = pin.role === 'provider'
+          const isActiveJob = pin.role === 'active_job'
+
+          if (isActiveJob) {
+            // Active jobs use DivIcon with CSS pulse — SVG circle animation is unreliable
+            const pulseIcon = L.divIcon({
+              className: '',
+              html: '<div class="job-pulse-marker"></div>',
+              iconSize: [14, 14],
+              iconAnchor: [7, 7],
+            })
+            return (
+              <Marker key={`job-${i}`} position={[pin.lat, pin.lng]} icon={pulseIcon}>
+                <Popup>
+                  <div style={{ background: '#131f35', color: '#e2e8f0', padding: '10px 14px', borderRadius: 8, minWidth: 170, fontSize: 13, border: '1px solid #1a2f45' }}>
+                    <p style={{ fontWeight: 700, marginBottom: 2 }}>{pin.displayName ?? pin.name}</p>
+                    {pin.address && <p style={{ color: '#94a3b8', fontSize: 11, marginBottom: 3, lineHeight: '1.4' }}>{pin.address}</p>}
+                    <p style={{ color: '#4a6580', fontSize: 10 }}>active job</p>
+                  </div>
+                </Popup>
+              </Marker>
+            )
+          }
+
           const fill = pin.color ?? (isProvider ? '#f97316' : '#10b981')
           const border = isProvider ? '#fb923c' : '#34d399'
           const label = isProvider ? 'Real Registered Provider' : 'Real Registered Resident'
           const bg = isProvider ? '#1a0f06' : '#0a1a14'
           const borderColor = isProvider ? '#f9741640' : '#34d39940'
           return (
-            <CircleMarker key={`real-${i}`} center={[pin.lat, pin.lng]} radius={12}
-              pathOptions={{ color: border, fillColor: fill, fillOpacity: 0.9, weight: 2.5 }}>
+            <CircleMarker key={`real-${i}`} center={[pin.lat, pin.lng]} radius={pin.role === 'resident' ? 8 : 10}
+              pathOptions={{ color: '#0a1220', fillColor: fill, fillOpacity: pin.role === 'resident' ? 0.85 : 0.9, weight: 1.5 }}>
               <Popup>
-                <div style={{ background: bg, color: '#fff', padding: '8px 10px', borderRadius: 8, minWidth: 170, fontSize: 13, border: `1px solid ${borderColor}` }}>
+                <div style={{ background: '#131f35', color: '#e2e8f0', padding: '10px 14px', borderRadius: 8, minWidth: 170, fontSize: 13, border: '1px solid #1a2f45' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                     <div style={{ width: 8, height: 8, borderRadius: '50%', background: border }} />
-                    <p style={{ fontWeight: 800, color: border, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</p>
+                    <p style={{ fontWeight: 700, color: border, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>{label}</p>
                   </div>
-                  <p style={{ fontWeight: 700, marginBottom: 2 }}>{pin.name}</p>
-                  {pin.address && <p style={{ color: '#9ca3af', fontSize: 11, marginBottom: 3 }}>{pin.address}</p>}
-                  {pin.ts && <p style={{ color: '#4b5563', fontSize: 10 }}>Signed up {timeAgo(pin.ts)}</p>}
+                  <p style={{ fontWeight: 700, marginBottom: 2, color: '#e2e8f0' }}>{pin.displayName ?? pin.name}</p>
+                  {pin.address && <p style={{ color: '#94a3b8', fontSize: 11, marginBottom: 3, lineHeight: '1.4' }}>{pin.address}</p>}
+                  {pin.ts && <p style={{ color: '#4a6580', fontSize: 10 }}>
+                    {isProvider ? 'Provider' : 'Resident'} · joined {timeAgo(pin.ts)}
+                  </p>}
                 </div>
               </Popup>
             </CircleMarker>

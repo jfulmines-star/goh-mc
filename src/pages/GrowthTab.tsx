@@ -13,7 +13,7 @@
  * - n=X annotation where N<25
  */
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
   LineChart, Line, AreaChart, Area, BarChart, Bar,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -97,8 +97,9 @@ export function GrowthTab() {
   const { data: envelope, isLoading, isError } = useQuery({
     queryKey: ['growth'],
     queryFn: () => getGrowthData(),
-    refetchInterval: 60 * 60 * 1000, // 1hr
+    refetchInterval: 60 * 60 * 1000,
     staleTime: 55 * 60 * 1000,
+    placeholderData: keepPreviousData,
     retry: 2,
   });
 
