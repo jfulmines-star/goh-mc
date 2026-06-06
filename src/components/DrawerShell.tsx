@@ -119,6 +119,8 @@ export function DrawerShell({ isOpen, title, onClose, children }: DrawerShellPro
   );
 
   // Always portal to document.body — escape backdrop-filter stacking context
+  // Only render when open or animating (avoid phantom close-button bleed)
   if (typeof document === 'undefined') return null;
+  if (!isOpen) return null;
   return createPortal(content, document.body);
 }
