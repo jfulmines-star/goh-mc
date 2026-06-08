@@ -135,24 +135,25 @@ export function AnalyticsTab() {
             </div>
           )}
 
-          {/* Funnel */}
+          {/* Funnel — Tufte: horizontal bars, sorted, no animation, direct labels */}
           {data.funnel && data.funnel.length > 0 && (
             <div style={{ background: '#111f30', border: '1px solid #1a2f45', borderRadius: 8, padding: '20px', marginBottom: 20 }}>
               <p style={{ margin: '0 0 14px', fontSize: 12, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                 Funnel Conversion
               </p>
               {data.funnel.map((step, i) => (
-                <div key={step.step} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: i < data.funnel!.length - 1 ? 8 : 0 }}>
-                  <div style={{ width: 24, height: 24, borderRadius: '50%', background: '#51C083', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#0a1220' }}>{i + 1}</span>
-                  </div>
+                <div key={step.step} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: i < data.funnel!.length - 1 ? 10 : 0 }}>
+                  {/* Step name + direct labels — no decorative circles */}
+                  <span style={{ fontSize: 11, color: '#4a6580', width: 16, textAlign: 'right', flexShrink: 0 }}>{i + 1}</span>
                   <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                      <span style={{ fontSize: 12, color: '#e2e8f0' }}>{step.step.replace(/_/g, ' ')}</span>
-                      <span style={{ fontSize: 12, color: '#51C083', fontWeight: 600 }}>{step.count} ({step.conversionPct}%)</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span style={{ fontSize: 12, color: '#94a3b8' }}>{step.step.replace(/_/g, ' ')}</span>
+                      {/* Direct value label — no redundant bar fill label */}
+                      <span style={{ fontSize: 12, color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' }}>{step.count.toLocaleString()} <span style={{ color: '#4a6580' }}>({step.conversionPct}%)</span></span>
                     </div>
-                    <div style={{ background: '#1a2f45', borderRadius: 4, height: 6 }}>
-                      <div style={{ background: '#51C083', width: `${step.conversionPct}%`, height: '100%', borderRadius: 4, transition: 'width 0.5s' }} />
+                    {/* No transition animation — static bar */}
+                    <div style={{ background: '#1a2f45', borderRadius: 2, height: 4 }}>
+                      <div style={{ background: '#51C083', width: `${step.conversionPct}%`, height: '100%', borderRadius: 2 }} />
                     </div>
                   </div>
                 </div>

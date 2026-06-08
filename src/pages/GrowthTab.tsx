@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
   LineChart, Line, AreaChart, Area, BarChart, Bar,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  XAxis, YAxis, ResponsiveContainer,
   ReferenceLine,
 } from 'recharts';
 import { getGrowthData } from '../lib/api';
@@ -48,7 +48,8 @@ const axisStyle = {
   tickLine: false as const,
 };
 
-const gridStyle = { strokeDasharray: '3 3', stroke: '#1a2f45', vertical: false };
+// Tufte: no gridlines — use axisLine only
+// gridStyle removed; CartesianGrid not used
 
 function ChartCard({ title, children, toggles, selected, onToggle }: {
   title: string;
@@ -224,11 +225,10 @@ export function GrowthTab() {
         ) : (
           <>
             <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={filteredSDR} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid {...gridStyle} />
+              <LineChart data={filteredSDR} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                {/* Tufte: no CartesianGrid */}
                 <XAxis dataKey="date" {...axisStyle} tickFormatter={d => d.slice(5)} />
                 <YAxis {...axisStyle} width={40} domain={[0, 'auto']} />
-                <Tooltip content={<CustomTooltip />} />
                 {/* Target band — dashed reference lines */}
                 <ReferenceLine y={growth?.targetRatioBand?.low ?? 3} stroke="#f59e0b" strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: '3:1 target', fill: '#f59e0b', fontSize: 10 }} />
                 <ReferenceLine y={growth?.targetRatioBand?.high ?? 5} stroke="#f59e0b" strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: '5:1 target', fill: '#f59e0b', fontSize: 10 }} />
@@ -237,10 +237,9 @@ export function GrowthTab() {
                   dataKey="ratio"
                   name="Residents / Active Provider"
                   stroke="#51C083"
-                  strokeWidth={2}
+                  strokeWidth={1.5}
                   dot={false}
-                  isAnimationActive={true}
-                  animationDuration={400}
+                  isAnimationActive={false}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -258,29 +257,28 @@ export function GrowthTab() {
         selected={window}
         onToggle={v => setWindow(v as TimeWindow)}
       >
-        <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={growthCurveData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid {...gridStyle} />
-            <XAxis dataKey="date" {...axisStyle} />
-            <YAxis {...axisStyle} width={40} />
-            <Tooltip content={<CustomTooltip />} />
-            {/* RESIDENTS = #10b981 (emerald) — identity color */}
-            <Area type="monotone" dataKey="residents" name="Residents" stroke="#10b981" fill="#10b981" fillOpacity={0.15} strokeWidth={2} dot={false} isAnimationActive animationDuration={400} />
-            {/* PROVIDERS = #f97316 (orange) — identity color */}
-            <Area type="monotone" dataKey="providers" name="Providers" stroke="#f97316" fill="#f97316" fillOpacity={0.15} strokeWidth={2} dot={false} isAnimationActive animationDuration={400} />
-          </AreaChart>
-        </ResponsiveContainer>
-        {/* Legend */}
-        <div style={{ display: 'flex', gap: 16, padding: '4px 12px', fontSize: 11, color: '#94a3b8' }}>
+        {/* Direct inline labels replace floating legend */}
+        <div style={{ display: 'flex', gap: 16, padding: '0 4px 6px', fontSize: 11, color: '#94a3b8' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 999, background: '#10b981' }} />
-            Residents (real, filtered)
+            <span style={{ width: 12, height: 2, background: '#10b981', display: 'inline-block' }} />
+            Residents
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 999, background: '#f97316' }} />
-            Providers (registered)
+            <span style={{ width: 12, height: 2, background: '#f97316', display: 'inline-block' }} />
+            Providers
           </span>
         </div>
+        <ResponsiveContainer width="100%" height={220}>
+          <AreaChart data={growthCurveData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+            {/* Tufte: no CartesianGrid */}
+            <XAxis dataKey="date" {...axisStyle} />
+            <YAxis {...axisStyle} width={40} />
+            {/* RESIDENTS = #10b981 (emerald) — identity color */}
+            <Area type="monotone" dataKey="residents" name="Residents" stroke="#10b981" fill="#10b981" fillOpacity={0.1} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+            {/* PROVIDERS = #f97316 (orange) — identity color */}
+            <Area type="monotone" dataKey="providers" name="Providers" stroke="#f97316" fill="#f97316" fillOpacity={0.1} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          </AreaChart>
+        </ResponsiveContainer>
       </ChartCard>
 
       {/* Panel C: Revenue Weekly */}
@@ -293,12 +291,11 @@ export function GrowthTab() {
           </p>
         )}
         <ResponsiveContainer width="100%" height={180}>
-          <BarChart data={filteredWeekly} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid {...gridStyle} />
+          <BarChart data={filteredWeekly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            {/* Tufte: no CartesianGrid */}
             <XAxis dataKey="weekStart" {...axisStyle} tickFormatter={d => d.slice(5)} />
             <YAxis {...axisStyle} width={40} tickFormatter={v => `$${v}`} />
-            <Tooltip content={<CustomTooltip />} />
-            <Bar dataKey="gmv" name="GMV" fill="#1e4a3a" radius={[2, 2, 0, 0]} isAnimationActive animationDuration={400} />
+            <Bar dataKey="gmv" name="GMV" fill="#1e4a3a" radius={[2, 2, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
         <p style={{ fontSize: 11, color: '#94a3b8', fontStyle: 'italic', padding: '6px 12px', background: 'rgba(81,192,131,0.06)', borderTop: '1px solid #1a2f45', margin: 0 }}>

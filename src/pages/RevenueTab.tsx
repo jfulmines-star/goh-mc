@@ -5,7 +5,7 @@ import type { RevenueData, RevenueBucket } from '../types/mc';
 import { formatCurrency, formatTime } from '../lib/format';
 import { SkeletonCard } from '../components/SkeletonRow';
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid,
+  BarChart, Bar, XAxis, YAxis, ResponsiveContainer,
 } from 'recharts';
 
 type Period = 'day' | 'week' | 'month';
@@ -123,21 +123,28 @@ export function RevenueTab() {
             {chartData.length === 0 ? (
               <p style={{ color: '#4a6580', fontSize: 13, textAlign: 'center', padding: '40px 0' }}>No revenue data for this period</p>
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={chartData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1a2f45" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis tickFormatter={v => `$${v}`} tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    formatter={(v: any, name: any) => [formatCurrency(Number(v) || 0), String(name ?? '')]}
-                    contentStyle={{ fontSize: 12, background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 6, color: '#e2e8f0' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 12, color: '#94a3b8' }} />
-                  <Bar dataKey="total_revenue" name="Revenue" fill="#51C083" radius={[3, 3, 0, 0]} maxBarSize={32} />
-                  <Bar dataKey="goh_margin" name="GoH Margin" fill="#60a5fa" radius={[3, 3, 0, 0]} maxBarSize={32} />
-                </BarChart>
-              </ResponsiveContainer>
+              <>
+                {/* Direct legend labels — no floating Legend component */}
+                <div style={{ display: 'flex', gap: 16, marginBottom: 8, fontSize: 11, color: '#94a3b8' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 10, height: 3, background: '#51C083', display: 'inline-block', borderRadius: 1 }} />
+                    Revenue
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 10, height: 3, background: '#334d66', display: 'inline-block', borderRadius: 1 }} />
+                    GoH Margin
+                  </span>
+                </div>
+                <ResponsiveContainer width="100%" height={240}>
+                  <BarChart data={chartData} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
+                    {/* Tufte: no CartesianGrid — remove gridlines entirely */}
+                    <XAxis dataKey="name" tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={{ stroke: '#1a2f45', strokeWidth: 0.5 }} tickLine={false} />
+                    <YAxis tickFormatter={v => `$${v}`} tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
+                    <Bar dataKey="total_revenue" name="Revenue" fill="#51C083" radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                    <Bar dataKey="goh_margin" name="GoH Margin" fill="#334d66" radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </>
             )}
           </div>
 
@@ -147,21 +154,28 @@ export function RevenueTab() {
             {chartData.length === 0 ? (
               <p style={{ color: '#4a6580', fontSize: 13, textAlign: 'center', padding: '40px 0' }}>No service data for this period</p>
             ) : (
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={chartData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1a2f45" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis tickFormatter={v => `$${v}`} tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    formatter={(v: any, name: any) => [formatCurrency(Number(v) || 0), String(name ?? '')]}
-                    contentStyle={{ fontSize: 12, background: '#0d1a2a', border: '1px solid #1a2f45', borderRadius: 6, color: '#e2e8f0' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 12, color: '#94a3b8' }} />
-                  <Bar dataKey="lawn_cut_revenue" name="Lawn Cuts" fill="#51C083" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                  <Bar dataKey="landscaping_revenue" name="Landscaping" fill="#a78bfa" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                </BarChart>
-              </ResponsiveContainer>
+              <>
+                {/* Direct legend labels */}
+                <div style={{ display: 'flex', gap: 16, marginBottom: 8, fontSize: 11, color: '#94a3b8' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 10, height: 3, background: '#51C083', display: 'inline-block', borderRadius: 1 }} />
+                    Lawn Cuts
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 10, height: 3, background: '#6b7a8d', display: 'inline-block', borderRadius: 1 }} />
+                    Landscaping
+                  </span>
+                </div>
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={chartData} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
+                    {/* Tufte: no CartesianGrid */}
+                    <XAxis dataKey="name" tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={{ stroke: '#1a2f45', strokeWidth: 0.5 }} tickLine={false} />
+                    <YAxis tickFormatter={v => `$${v}`} tick={{ fill: '#4a6580', fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
+                    <Bar dataKey="lawn_cut_revenue" name="Lawn Cuts" fill="#51C083" radius={[2, 2, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+                    <Bar dataKey="landscaping_revenue" name="Landscaping" fill="#6b7a8d" radius={[2, 2, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </>
             )}
           </div>
 

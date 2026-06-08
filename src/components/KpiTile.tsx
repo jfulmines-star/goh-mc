@@ -12,6 +12,10 @@
  * PROVIDERS = #f97316 (orange) — NEVER use for anything else
  * SUCCESS/POSITIVE = #51C083 (brand green)
  * WARNING = #f59e0b (amber)
+ *
+ * Tufte compliance:
+ * - sparkline prop adds trend context to bare numbers
+ * - No redundant encoding beyond value + delta
  */
 import React from 'react';
 
@@ -40,6 +44,14 @@ export interface KpiTileProps {
   /** Custom CSS class */
   className?: string;
   onClick?: () => void;
+  /**
+   * Tufte sparkline: array of numbers representing recent trend.
+   * Adds data context to bare number — prevents "giant number with no context" antipattern.
+   * Example: last 7 days of daily values, oldest first.
+   */
+  sparkline?: number[];
+  /** Color for sparkline line (defaults to accentColor or #4a6580) */
+  sparklineColor?: string;
 }
 
 function DeltaBadge({ delta, label }: { delta: string; label?: string }) {
@@ -121,6 +133,50 @@ function SkeletonTile() {
   );
 }
 
+/**
+ * Inline SVG sparkline — Tufte-compliant: no axes, no labels, no gridlines.
+ * Pure trend shape; the KPI number IS the value, the spark IS the shape.
+ */
+function Sparkline({ values, color, width = 64, height = 24 }: { values: number[]; color: string; width?: number; height?: number }) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const stepX = width / (values.length - 1);
+  const points = values.map((v, i) => {
+    const x = i * stepX;
+    // Invert: SVG y=0 is top; map max→2px, min→height-2px
+    const y = 2 + ((max - v) / range) * (height - 4);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ display: 'block', overflow: 'visible', flexShrink: 0 }}
+      aria-hidden="true"
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        opacity={0.8}
+      />
+      {/* Terminal dot on latest value */}
+      {(() => {
+        const last = values[values.length - 1];
+        const x = (values.length - 1) * stepX;
+        const y = 2 + ((max - last) / range) * (height - 4);
+        return <circle cx={x} cy={y} r={2} fill={color} opacity={0.9} />;
+      })()}
+    </svg>
+  );
+}
+
 export function KpiTile({
   label,
   value,
@@ -135,6 +191,8 @@ export function KpiTile({
   stale = false,
   className,
   onClick,
+  sparkline,
+  sparklineColor,
 }: KpiTileProps) {
   const [hovered, setHovered] = React.useState(false);
 
@@ -211,8 +269,23 @@ export function KpiTile({
           )}
         </div>
 
-        {delta !== undefined && delta !== null && (
-          <DeltaBadge delta={delta} label={deltaLabel} />
+        {/* Tufte: sparkline provides trend context for bare numbers */}
+        {sparkline && sparkline.length >= 2 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+            <Sparkline
+              values={sparkline}
+              color={sparklineColor ?? accentColor ?? '#4a6580'}
+              width={64}
+              height={22}
+            />
+            {delta !== undefined && delta !== null && (
+              <DeltaBadge delta={delta} label={deltaLabel} />
+            )}
+          </div>
+        ) : (
+          delta !== undefined && delta !== null && (
+            <DeltaBadge delta={delta} label={deltaLabel} />
+          )
         )}
       </div>
     </div>
